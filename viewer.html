@@ -1,220 +1,117 @@
-<!--
-================================================================================
-TNKR - Interactive 3D Component Explorer
-================================================================================
-FILE: viewer.html
-PURPOSE: 3D System Viewer page
-
-DESCRIPTION:
-This page displays the interactive 3D viewer for a selected system. Users arrive
-here after clicking a system card on the landing page. The URL contains a query
-parameter (?system=table) that specifies which system to load and display.
-
-The page layout consists of:
-- LEFT SIDEBAR: Navigation, system info, controls (expand/collapse, auto-rotate),
-                and component dropdowns (Learn, Components list with search)
-- MAIN CONTENT: The Three.js 3D canvas for rendering the model, plus a video
-                section below for related educational content
-
-KEY FEATURES:
-- Interactive 3D model viewing with orbit controls (rotate, zoom, pan)
-- Exploded view mode to see individual components separately
-- Component highlighting from sidebar or by clicking on 3D parts
-- Auto-rotation toggle for hands-free viewing
-- Searchable components dropdown for quick part lookup
-- Video section for related educational content
-
-DEPENDENCIES:
-- Google Fonts (Inter) for typography
-- Phosphor Icons for UI icons (arrows, carets, play button)
-- src/viewer.css for viewer-specific styling
-- src/viewer.js for initialization and UI logic
-- Three.js (loaded via viewer.js) for 3D rendering
-
-URL PARAMETERS:
-- system: The ID of the system to display (e.g., 'table', 'laptop', 'vehicle')
-
-AUTHOR: TNKR Development Team
-================================================================================
--->
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#12110f" />
+    <meta name="description" content="Explore real-world systems through interactive 3D exploded views." />
+    <title>TNKR — Component Viewer</title>
+  </head>
+  <body>
+    <div class="viewer-shell">
+      <aside class="inspector" aria-label="Component inspector">
+        <header class="inspector-header">
+          <a class="wordmark" href="/" aria-label="TNKR home">TNKR</a>
+          <span class="edition-label">FIELD GUIDE / PROTOTYPE</span>
+        </header>
 
-<head>
-  <!-- Character encoding for proper text rendering -->
-  <meta charset="UTF-8" />
+        <nav class="system-tabs" aria-label="Choose a system">
+          <a href="/viewer.html?system=table" data-system-link="table">Table</a>
+          <a href="/viewer.html?system=mark1" data-system-link="mark1">Mark I</a>
+        </nav>
 
-  <!-- Responsive viewport configuration -->
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <section class="system-intro" aria-labelledby="sys-title">
+          <p class="eyebrow" id="sys-category">Loading system</p>
+          <h1 id="sys-title">Loading…</h1>
+          <p id="sys-desc">Preparing the 3D field guide.</p>
+        </section>
 
-  <!-- Page title (specific to viewer page) -->
-  <title>TNKR - System Viewer</title>
+        <section class="viewer-controls" aria-labelledby="view-controls-title">
+          <div class="section-heading compact-heading">
+            <h2 id="view-controls-title">Assembly</h2>
+            <output id="explosion-output" for="explosion-slider">0%</output>
+          </div>
 
-  <!-- 
-      Google Fonts: Inter
-      Used for consistent typography across the application
-    -->
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+          <div class="mode-buttons" role="group" aria-label="Assembly state">
+            <button id="btn-collapse" type="button" aria-pressed="true">Assembled</button>
+            <button id="btn-expand" type="button" aria-pressed="false">Exploded</button>
+          </div>
 
-  <!-- 
-      Phosphor Icons
-      Used for UI elements like back arrow, dropdown carets, play button
-    -->
-  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+          <label class="range-field" for="explosion-slider">
+            <span class="sr-only">Explosion amount</span>
+            <input id="explosion-slider" type="range" min="0" max="100" value="0" step="1" />
+          </label>
 
-  <!-- Viewer page styles -->
-  <link rel="stylesheet" href="./src/viewer.css">
-</head>
+          <div class="utility-controls">
+            <button id="btn-reset-camera" class="text-button" type="button">Reset view</button>
+            <label class="check-control">
+              <input id="btn-labels" type="checkbox" checked />
+              <span>Labels</span>
+            </label>
+            <label class="check-control">
+              <input id="btn-auto-rotate" type="checkbox" checked />
+              <span>Rotate</span>
+            </label>
+          </div>
+        </section>
 
-<body>
-  <!-- 
-      ============================================================================
-      LEFT SIDEBAR
-      ============================================================================
-      Contains navigation, system information, viewer controls, and dropdowns.
-      Fixed width (350px) with frosted glass effect background.
-    -->
-  <aside id="sidebar">
-    <!-- 
-          Back Button
-          Returns user to the landing page (system selection)
-        -->
-    <a href="/" class="back-button">
-      <i class="ph ph-arrow-left"></i> Back to Systems
-    </a>
+        <section class="components-panel" aria-labelledby="components-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">SELECT TO INSPECT</p>
+              <h2 id="components-title">Components</h2>
+            </div>
+            <span id="component-count" class="count-badge">0</span>
+          </div>
 
-    <!-- 
-          System Information Section
-          Displays the name and description of the currently loaded system.
-          Content is populated dynamically by viewer.js after loading system config.
-        -->
-    <div id="system-info">
-      <h1 class="system-title" id="sys-title">Loading...</h1>
-      <p class="system-desc" id="sys-desc">Please wait while the system model loads.</p>
-    </div>
+          <label class="search-field" for="parts-search">
+            <span class="sr-only">Search components</span>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"></circle><path d="m12.5 12.5 4 4"></path></svg>
+            <input id="parts-search" type="search" autocomplete="off" placeholder="Search components" />
+          </label>
 
-    <!-- 
-          View Mode Controls
-          Toggle between Assembled (collapsed) and Exploded views.
-          When clicked, animations move parts apart or back together.
-        -->
-    <div class="controls">
-      <!-- Assembled View Button - Shows parts in their normal positions -->
-      <button id="btn-collapse" class="action-btn active">Assembled</button>
-      <!-- Exploded View Button - Separates parts for individual viewing -->
-      <button id="btn-expand" class="action-btn">Exploded</button>
-    </div>
+          <div id="parts-list" class="parts-list" role="region" aria-label="System components"></div>
+          <p id="no-results" class="empty-state" hidden>No components match that search.</p>
+        </section>
 
-    <!-- 
-          Explosion Amount Slider
-          Allows fine-grained control over how far apart the parts are spread.
-          Value range: 0 (fully assembled) to 100 (fully exploded)
-        -->
-    <div class="slider-container">
-      <label for="explosion-slider">Explosion Amount</label>
-      <input type="range" id="explosion-slider" min="0" max="100" value="0">
-    </div>
+        <section id="component-detail" class="component-detail" aria-live="polite">
+          <div class="detail-placeholder">
+            <p class="eyebrow">INSPECTION NOTES</p>
+            <h2>Select a component</h2>
+            <p>Choose a row or click the model. Select it again, click empty space, or press Escape to clear.</p>
+          </div>
+        </section>
 
-    <!-- 
-          Auto Rotation Toggle Switch
-          When enabled, the 3D model automatically rotates for a better overview.
-          Rotation pauses when user interacts with parts.
-        -->
-    <label class="toggle-switch">
-      <input type="checkbox" id="btn-auto-rotate" checked>
-      <span class="toggle-slider"></span>
-      <span class="toggle-label">Auto Rotation</span>
-    </label>
+        <footer id="asset-credit" class="asset-credit" hidden></footer>
+      </aside>
 
-    <!-- 
-          Learn Dropdown Section
-          Placeholder for future educational content about the system.
-          Will contain tutorials, guides, and other learning materials.
-        -->
-    <div class="dropdown-section">
-      <button class="dropdown-header" id="learn-dropdown-btn">
-        <span>Learn</span>
-        <i class="ph ph-caret-down"></i>
-      </button>
-      <div class="dropdown-content" id="learn-content">
-        <p class="dropdown-placeholder">Learning content coming soon...</p>
-      </div>
-    </div>
+      <main id="viewer-container" class="stage" aria-label="Interactive 3D viewport">
+        <canvas id="three-canvas" tabindex="0" aria-label="Interactive 3D model. Drag to orbit, scroll to zoom, and click a component to select it."></canvas>
 
-    <!-- 
-          Components Dropdown Section
-          Contains a searchable list of all parts/components in the model.
-          Users can search and click to highlight specific parts in the 3D view.
-        -->
-    <div class="dropdown-section">
-      <button class="dropdown-header" id="components-dropdown-btn">
-        <span>Components</span>
-        <i class="ph ph-caret-down"></i>
-      </button>
-      <div class="dropdown-content" id="components-content">
-        <!-- Search input for filtering components by name -->
-        <input type="text" id="parts-search" placeholder="Search components..." class="search-input">
-        <!-- 
-                  Parts List Container
-                  Dynamically populated by viewer.js with grouped component items.
-                  Similar parts (e.g., Leg 1-4) are grouped together.
-                -->
-        <div class="parts-list" id="parts-list">
-          <!-- Generated by JS -->
+        <div class="stage-header" aria-hidden="true">
+          <span id="stage-index">SYSTEM 00</span>
+          <span>DRAG TO ORBIT · SCROLL TO ZOOM · CLICK TO INSPECT</span>
         </div>
-      </div>
+
+        <div id="loading-state" class="loading-state" role="status">
+          <span class="loading-line"><span id="loading-progress"></span></span>
+          <span id="loading-copy">Loading geometry…</span>
+        </div>
+
+        <div id="error-state" class="error-state" role="alert" hidden>
+          <p class="eyebrow">MODEL ERROR</p>
+          <h2>Could not load this system.</h2>
+          <p id="error-copy"></p>
+          <a href="/">Return to systems</a>
+        </div>
+
+        <div class="stage-legend" aria-hidden="true">
+          <span><i class="legend-swatch selected"></i>Selected</span>
+          <span><i class="legend-swatch hover"></i>Preview</span>
+        </div>
+      </main>
     </div>
 
-    <!-- 
-          How to TNKR Button
-          Scrolls to the video section showing educational content about tinkering.
-          Only functional when videos are available for the current system.
-        -->
-    <button class="dropdown-header how-to-tnkr-btn" id="how-to-tnkr-btn">
-      <span>Explore</span>
-      <i class="ph ph-arrow-down"></i>
-    </button>
-  </aside>
-
-  <!-- 
-      ============================================================================
-      MAIN CONTENT AREA
-      ============================================================================
-      Contains the 3D viewer canvas and optional video section.
-      Scrollable to allow viewing video content below the 3D model.
-    -->
-  <main id="main-content">
-    <!-- 
-          3D Viewer Container
-          Holds the Three.js canvas that renders the 3D model.
-          Takes full viewport height for an immersive viewing experience.
-        -->
-    <div id="viewer-container">
-      <!-- 
-              Three.js Canvas
-              The actual WebGL canvas where the 3D scene is rendered.
-              Controlled by SystemViewer.js class.
-            -->
-      <canvas id="three-canvas"></canvas>
-    </div>
-
-    <!-- 
-          Video Section
-          Displays related educational videos about the system.
-          Hidden by default if no videos are configured for the system.
-          Content is rendered by VideoSection.js component.
-        -->
-    <section id="video-section" style="display: none;">
-      <!-- Rendered by VideoSection.js -->
-    </section>
-  </main>
-
-  <!-- 
-      Viewer JavaScript Module
-      Main entry point that initializes the viewer, loads the model,
-      sets up controls, and handles user interactions.
-    -->
-  <script type="module" src="/src/viewer.js"></script>
-</body>
-
+    <script type="module" src="/src/viewer.js"></script>
+  </body>
 </html>
