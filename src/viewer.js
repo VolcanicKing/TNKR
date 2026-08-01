@@ -1,504 +1,465 @@
-/**
- * ================================================================================
- * TNKR - Interactive 3D Component Explorer
- * ================================================================================
- * FILE: src/viewer.js
- * PURPOSE: Viewer page entry point and controller
- * 
- * DESCRIPTION:
- * This is the main JavaScript file for the TNKR viewer page (viewer.html).
- * It initializes the 3D viewer, loads the appropriate system model based on
- * URL parameters, populates the UI with system information, and sets up all
- * user interaction handlers (buttons, sliders, dropdowns, search).
- * 
- * RESPONSIBILITIES:
- * - Parse URL to determine which system to display
- * - Initialize the SystemViewer class for 3D rendering
- * - Load the correct 3D model based on system configuration
- * - Populate sidebar with system info and grouped component list
- * - Handle expand/collapse button clicks
- * - Handle explosion slider input
- * - Handle auto-rotation toggle
- * - Handle dropdown open/close
- * - Handle component search and filtering
- * 
- * DEPENDENCIES:
- * - ./viewer.css: Viewer page styles
- * - ./SystemViewer.js: Three.js-based 3D viewer class
- * - ./data/systems.js: System configurations (model paths, parts, etc.)
- * - ./VideoSection.js: Video section rendering component
- * 
- * URL PARAMETERS:
- * - system: ID of system to load (e.g., 'table', 'laptop', 'vehicle')
- * 
- * AUTHOR: TNKR Development Team
- * ================================================================================
- */
-
-// Import viewer page styles (Vite bundles CSS with JS)
 import './viewer.css'
-
-// SystemViewer: The main class that handles 3D scene setup, rendering, and interaction
 import { SystemViewer } from './SystemViewer.js'
-
-// System configurations: Contains model paths, part definitions, expand offsets, etc.
+import { filterComponents, getViewMode, groupComponents, validateSystemConfig } from './componentState.js'
 import { systems } from './data/systems.js'
 
-// VideoSection: Component that renders educational video cards
-import { renderVideoSection } from './VideoSection.js'
+const params = new URLSearchParams(window.location.search)
+const requestedSystemId = params.get('system')
+const system = systems[requestedSystemId] || systems.table
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/**
- * Global storage for grouped parts.
- * Used by search functionality to filter and re-render the parts list.
- * @type {Map<string, {displayName: string, ids: string[], description: string}>}
- */
-let allGroups = new Map()
-
-/**
- * Reference to the current SystemViewer instance.
- * Stored globally to allow access from event handlers.
- * @type {SystemViewer|null}
- */
-let currentViewer = null
-
-// ============================================================================
-// CONSTANTS
-// ============================================================================
-
-/** Debounce delay for search input in milliseconds */
-const SEARCH_DEBOUNCE_MS = 150
-
-// ============================================================================
-// CACHED DOM REFERENCES (set during initialization)
-// ============================================================================
-
-/** @type {HTMLElement|null} */
-let partsListContainer = null
-
-/** @type {number|null} Search debounce timer ID */
-let searchDebounceTimer = null
-
-/**
- * Main initialization - runs when DOM is fully loaded.
- * Sets up the entire viewer page including 3D canvas, UI controls, and event handlers.
- */
-document.addEventListener('DOMContentLoaded', async () => {
-    // =========================================================================
-    // 1. GET SYSTEM ID FROM URL
-    // =========================================================================
-    // Parse URL query parameters to find which system was requested
-    const params = new URLSearchParams(window.location.search)
-    const systemId = params.get('system')
-
-    // Look up the system configuration from our data
-    const systemConfig = systems[systemId]
-
-    // If system not found, alert user and redirect to landing page
-    if (!systemConfig) {
-        alert('System not found!')
-        window.location.href = '/'
-        return
-    }
-
-    // =========================================================================
-    // 2. UPDATE UI WITH SYSTEM INFORMATION
-    // =========================================================================
-    // Set the system title in the sidebar
-    document.getElementById('sys-title').textContent = systemConfig.name
-
-    // Set the system description (or default text if none provided)
-    document.getElementById('sys-desc').textContent = systemConfig.description || 'Interactive 3D System'
-
-    // Render the video section if videos are configured for this system
-    renderVideoSection('video-section', systemConfig.videos)
-
-    // =========================================================================
-    // 3. INITIALIZE 3D VIEWER
-    // =========================================================================
-    // Get the canvas element where Three.js will render
-    const canvas = document.getElementById('three-canvas')
-
-    // Create a new SystemViewer instance - this sets up the 3D scene
-    const viewer = new SystemViewer(canvas)
-    currentViewer = viewer
-
-    try {
-        // Load the 3D model if a path is configured
-        if (systemConfig.modelPath) {
-            // loadModel is async - wait for it to complete
-            await viewer.loadModel(systemConfig.modelPath, systemConfig)
-            console.log('Model loaded successfully')
-
-            // Generate the component list with similar parts grouped together
-            // e.g., "Leg 1", "Leg 2", "Leg 3", "Leg 4" -> "Legs"
-            allGroups = groupParts(systemConfig.parts || [])
-
-            // Render the initial parts list in the sidebar
-            renderFilteredPartsList(viewer, allGroups)
-        } else {
-            // No model path configured for this system (placeholder systems)
-            console.warn('No model path for system:', systemId)
-        }
-
-    } catch (err) {
-        // Handle model loading errors
-        console.error('Error loading model:', err)
-        document.getElementById('sys-desc').textContent = 'Error loading model: ' + err.message
-    }
-
-    // =========================================================================
-    // 4. BIND EXPAND/COLLAPSE CONTROLS
-    // =========================================================================
-    const btnExpand = document.getElementById('btn-expand')
-    const btnCollapse = document.getElementById('btn-collapse')
-    const slider = document.getElementById('explosion-slider')
-
-    /**
-     * Exploded View Button Handler
-     * Animates parts apart to show individual components
-     */
-    btnExpand.addEventListener('click', () => {
-        slider.value = 100                          // Set slider to max
-        viewer.expand()                             // Trigger expand animation
-        btnExpand.classList.add('active')           // Highlight expand button
-        btnCollapse.classList.remove('active')      // Un-highlight collapse button
-    })
-
-    /**
-     * Assembled View Button Handler
-     * Animates parts back together to show complete assembly
-     */
-    btnCollapse.addEventListener('click', () => {
-        slider.value = 0                            // Set slider to min
-        viewer.collapse()                           // Trigger collapse animation
-        btnCollapse.classList.add('active')         // Highlight collapse button
-        btnExpand.classList.remove('active')        // Un-highlight expand button
-    })
-
-    // =========================================================================
-    // 5. EXPLOSION SLIDER CONTROL
-    // =========================================================================
-    /**
-     * Explosion Slider Handler
-     * Allows fine-grained control of how "exploded" the view is.
-     * Value 0 = fully assembled, 100 = fully exploded
-     */
-    slider.addEventListener('input', (e) => {
-        const value = parseInt(e.target.value)
-        viewer.setExplosionAmount(value)
-
-        // Update button active states based on slider position
-        if (value === 0) {
-            // Fully collapsed - highlight Assembled button
-            btnCollapse.classList.add('active')
-            btnExpand.classList.remove('active')
-        } else if (value === 100) {
-            // Fully expanded - highlight Exploded button
-            btnExpand.classList.add('active')
-            btnCollapse.classList.remove('active')
-        } else {
-            // In between - no button highlighted
-            btnCollapse.classList.remove('active')
-            btnExpand.classList.remove('active')
-        }
-    })
-
-    // =========================================================================
-    // 6. AUTO ROTATION TOGGLE
-    // =========================================================================
-    /**
-     * Auto Rotation Checkbox Handler
-     * Toggle continuous rotation of the 3D model
-     */
-    const btnAutoRotate = document.getElementById('btn-auto-rotate')
-    btnAutoRotate.addEventListener('change', () => {
-        viewer.setAutoRotate(btnAutoRotate.checked)
-    })
-
-    // =========================================================================
-    // 7. DROPDOWN TOGGLES
-    // =========================================================================
-    // Set up Learn and Components dropdown accordions
-    setupDropdown('learn-dropdown-btn', 'learn-content')
-    setupDropdown('components-dropdown-btn', 'components-content')
-
-    // =========================================================================
-    // 8. SEARCH FUNCTIONALITY
-    // =========================================================================
-    /**
-     * Component Search Input Handler
-     * Uses debouncing to avoid excessive filtering while typing
-     */
-    const searchInput = document.getElementById('parts-search')
-    searchInput.addEventListener('input', (e) => {
-        const query = e.target.value.toLowerCase().trim()
-
-        // Clear previous debounce timer
-        if (searchDebounceTimer) {
-            clearTimeout(searchDebounceTimer)
-        }
-
-        // Debounce search to avoid filtering on every keystroke
-        searchDebounceTimer = setTimeout(() => {
-            filterAndRenderParts(viewer, query)
-        }, SEARCH_DEBOUNCE_MS)
-    })
-
-    // =========================================================================
-    // 9. HOW TO TNKR BUTTON (SCROLL TO VIDEO SECTION)
-    // =========================================================================
-    /**
-     * How to TNKR Button Handler
-     * Smooth scrolls the main content area to the video section
-     */
-    const howToTnkrBtn = document.getElementById('how-to-tnkr-btn')
-    howToTnkrBtn.addEventListener('click', () => {
-        const videoSection = document.getElementById('video-section')
-        if (videoSection && videoSection.style.display !== 'none') {
-            videoSection.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        }
-    })
-
-    // =========================================================================
-    // 10. BACK UP BUTTON (SCROLL BACK TO 3D VIEWER)
-    // =========================================================================
-    /**
-     * Back Up Button Handler
-     * Smooth scrolls back to the 3D viewer at the top of the page.
-     * The button is rendered by VideoSection.js when videos are present.
-     */
-    const backUpBtn = document.getElementById('back-up-btn')
-    if (backUpBtn) {
-        backUpBtn.addEventListener('click', () => {
-            const viewerContainer = document.getElementById('viewer-container')
-            if (viewerContainer) {
-                viewerContainer.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }
-        })
-    }
-})
-
-/**
- * Set up a dropdown accordion behavior.
- * 
- * When the button is clicked:
- * - All other dropdowns are closed
- * - This dropdown toggles open/closed
- * 
- * @param {string} btnId - ID of the dropdown header button
- * @param {string} contentId - ID of the dropdown content container
- */
-function setupDropdown(btnId, contentId) {
-    const btn = document.getElementById(btnId)
-    const content = document.getElementById(contentId)
-
-    btn.addEventListener('click', () => {
-        const isOpen = btn.classList.contains('open')
-
-        // Close all dropdowns first (accordion behavior)
-        document.querySelectorAll('.dropdown-header').forEach(h => h.classList.remove('open'))
-        document.querySelectorAll('.dropdown-content').forEach(c => c.classList.remove('open'))
-
-        // Toggle this dropdown if it wasn't already open
-        if (!isOpen) {
-            btn.classList.add('open')
-            content.classList.add('open')
-        }
-    })
+if (!systems[requestedSystemId]) {
+  window.history.replaceState(null, '', '/viewer.html?system=table')
 }
 
-/**
- * Group similar parts together.
- * 
- * This function takes an array of part definitions and groups them by base name.
- * For example, "Leg 1", "Leg 2", "Leg 3", "Leg 4" become a single "Legs" group.
- * 
- * Grouping algorithm:
- * 1. Remove trailing numbers from part names to get base name
- * 2. Group parts with the same base name
- * 3. Pluralize display name if group has multiple parts
- * 
- * @param {Array<{id: string, name: string, description: string}>} parts - Part definitions
- * @returns {Map<string, {displayName: string, ids: string[], description: string}>} Grouped parts
- */
-function groupParts(parts) {
-    const groups = new Map()
-
-    parts.forEach(part => {
-        // Extract base name by removing trailing numbers
-        // e.g., "Leg 1" -> "Leg", "Long Apron 1" -> "Long Apron"
-        const baseName = part.name.replace(/\s*\d+$/, '').trim()
-
-        // Create group if it doesn't exist
-        if (!groups.has(baseName)) {
-            groups.set(baseName, {
-                displayName: baseName,
-                ids: [],
-                description: part.description
-            })
-        }
-
-        // Add this part's ID to the group
-        groups.get(baseName).ids.push(part.id)
-    })
-
-    // Make display name plural if group has multiple items
-    groups.forEach((group, key) => {
-        if (group.ids.length > 1 && !key.endsWith('s')) {
-            group.displayName = key + 's'
-        }
-    })
-
-    return groups
+const elements = {
+  title: document.getElementById('sys-title'),
+  category: document.getElementById('sys-category'),
+  description: document.getElementById('sys-desc'),
+  stageIndex: document.getElementById('stage-index'),
+  canvas: document.getElementById('three-canvas'),
+  partsList: document.getElementById('parts-list'),
+  componentCount: document.getElementById('component-count'),
+  noResults: document.getElementById('no-results'),
+  search: document.getElementById('parts-search'),
+  detail: document.getElementById('component-detail'),
+  slider: document.getElementById('explosion-slider'),
+  explosionOutput: document.getElementById('explosion-output'),
+  collapse: document.getElementById('btn-collapse'),
+  expand: document.getElementById('btn-expand'),
+  resetCamera: document.getElementById('btn-reset-camera'),
+  labels: document.getElementById('btn-labels'),
+  autoRotate: document.getElementById('btn-auto-rotate'),
+  loading: document.getElementById('loading-state'),
+  loadingCopy: document.getElementById('loading-copy'),
+  error: document.getElementById('error-state'),
+  errorCopy: document.getElementById('error-copy'),
+  credit: document.getElementById('asset-credit')
 }
 
-/**
- * Calculate a search relevance score for a part name.
- * 
- * Scoring priority (highest to lowest):
- * 1. Exact match at start of name (100 points)
- * 2. Word starts with query (90-50 points, earlier words score higher)
- * 3. Contains query anywhere (50 points)
- * 4. Fuzzy match - all letters appear in order (20 points)
- * 5. No match (0 points)
- * 
- * @param {string} displayName - The name to search within
- * @param {string} query - The search query
- * @returns {number} Relevance score (higher is better match)
- */
-function getSearchScore(displayName, query) {
-    const name = displayName.toLowerCase()
-
-    // Highest priority: exact match at start
-    if (name.startsWith(query)) return 100
-
-    // Word starts with query (check each word)
-    const words = name.split(/\s+/)
-    for (let i = 0; i < words.length; i++) {
-        if (words[i].startsWith(query)) {
-            return 90 - i * 10 // Earlier words rank higher
-        }
-    }
-
-    // Contains query anywhere
-    if (name.includes(query)) return 50
-
-    // Fuzzy match - check if all query letters appear in order
-    let queryIndex = 0
-    for (let i = 0; i < name.length && queryIndex < query.length; i++) {
-        if (name[i] === query[queryIndex]) {
-            queryIndex++
-        }
-    }
-    if (queryIndex === query.length) return 20
-
-    // No match
-    return 0
+const evidenceLabels = {
+  DOC: {
+    label: 'Documented',
+    className: 'documented',
+    description: 'The name, function, or production construction is supported by an official or authenticated source.'
+  },
+  'VIS-H': {
+    label: 'Visual identification',
+    className: 'inference',
+    description: 'The component is clearly visible in reference views; its boundary or plain-language name is descriptive.'
+  },
+  'VIS-M': {
+    label: 'Informed visual inference',
+    className: 'inference',
+    description: 'The hardware is visible, but its precise boundary or fictional function is not confirmed.'
+  },
+  observed: {
+    label: 'Observed assembly',
+    className: 'documented',
+    description: 'The label follows the visible construction of this model.'
+  },
+  reconstructed: {
+    label: 'Inferred reconstruction',
+    className: 'inference',
+    description: 'This missing hardware was reconstructed at plausible real-world scale from the model’s measured connection surfaces.'
+  }
 }
 
-/**
- * Filter parts by search query and re-render the list.
- * 
- * If query is empty, shows all parts.
- * Otherwise, filters parts that match the query and sorts by relevance score.
- * 
- * @param {SystemViewer} viewer - The viewer instance (needed for click handlers)
- * @param {string} query - The search query (lowercase, trimmed)
- */
-function filterAndRenderParts(viewer, query) {
-    // If no query, show all parts
-    if (!query) {
-        renderFilteredPartsList(viewer, allGroups)
-        return
+let viewer
+let missingPartIds = new Set()
+const groupOpenState = new Map()
+
+initializePage()
+
+async function initializePage() {
+  applySystemContent()
+  renderPartList()
+  renderComponentDetail()
+  bindControls()
+
+  const configErrors = validateSystemConfig(system)
+  if (configErrors.length > 0) {
+    showError(configErrors.join(' '))
+    return
+  }
+
+  viewer = new SystemViewer(elements.canvas, {
+    onSelectionChange: () => {
+      syncPartRows()
+      renderComponentDetail()
+    },
+    onHoverChange: () => syncPartRows(),
+    onExplosionChange: updateExplosionControls,
+    onLoadProgress: updateLoadingProgress
+  })
+
+  try {
+    const report = await viewer.loadModel(system.modelPath, system)
+    missingPartIds = new Set(report.missingPartIds)
+    renderPartList(elements.search.value)
+
+    if (report.missingPartIds.length > 0 || report.unconfiguredMeshes.length > 0) {
+      console.warn('TNKR asset contract report', report)
     }
 
-    // Filter and sort by relevance
-    const filtered = new Map()
-    const sortedEntries = []
+    elements.loading.classList.add('is-complete')
+    elements.canvas.focus({ preventScroll: true })
+  } catch (error) {
+    console.error('Could not load model', error)
+    showError(error?.message || 'The model could not be loaded.')
+  }
 
-    // Score each group
-    allGroups.forEach((group, key) => {
-        const score = getSearchScore(group.displayName, query)
-        if (score > 0) {
-            sortedEntries.push({ key, group, score })
-        }
+  window.__TNKR_DEBUG__ = {
+    viewer,
+    getState: () => ({
+      systemId: system.id,
+      selectedPartId: viewer.selectedPartId,
+      hoveredPartId: viewer.hoveredPartId,
+      explosionAmount: viewer.explosion.value,
+      labelCount: document.querySelectorAll('.model-label').length,
+      missingPartIds: [...missingPartIds]
     })
-
-    // Sort by score descending (best matches first)
-    sortedEntries.sort((a, b) => b.score - a.score)
-
-    // Build filtered map in sorted order
-    sortedEntries.forEach(entry => {
-        filtered.set(entry.key, entry.group)
-    })
-
-    // Render the filtered list
-    renderFilteredPartsList(viewer, filtered)
+  }
 }
 
-/**
- * Render the parts list in the sidebar.
- * 
- * Creates a clickable list item for each part group.
- * When clicked, the part(s) are highlighted in the 3D viewer.
- * 
- * @param {SystemViewer} viewer - The viewer instance for highlighting parts
- * @param {Map<string, {displayName: string, ids: string[], description: string}>} groups - Part groups to display
- */
-function renderFilteredPartsList(viewer, groups) {
-    // Use cached container reference, or get it once
-    if (!partsListContainer) {
-        partsListContainer = document.getElementById('parts-list')
+function applySystemContent() {
+  document.title = `${system.name} — TNKR`
+  elements.title.textContent = system.name
+  elements.category.textContent = `${system.category} / ${system.index}`
+  elements.description.textContent = system.description
+  elements.stageIndex.textContent = `SYSTEM ${system.index}`
+
+  document.querySelectorAll('[data-system-link]').forEach((link) => {
+    if (link.dataset.systemLink === system.id) link.setAttribute('aria-current', 'page')
+    else link.removeAttribute('aria-current')
+  })
+
+  if (system.attribution) {
+    const attributionLine = document.createElement('p')
+    attributionLine.className = 'credit-attribution'
+    const modelLink = document.createElement('a')
+    modelLink.href = system.attribution.url
+    modelLink.target = '_blank'
+    modelLink.rel = 'noreferrer'
+    modelLink.textContent = system.attribution.label
+
+    const licenseLink = document.createElement('a')
+    licenseLink.href = system.attribution.licenseUrl
+    licenseLink.target = '_blank'
+    licenseLink.rel = 'noreferrer'
+    licenseLink.textContent = system.attribution.licenseLabel
+
+    attributionLine.append(modelLink, document.createTextNode(' · '), licenseLink)
+
+    const notice = document.createElement('p')
+    notice.className = 'credit-notice'
+    notice.textContent = system.attribution.notice
+
+    const method = document.createElement('p')
+    method.className = 'credit-method'
+    method.textContent = 'Identification standard: documented facts are separated from high-confidence visual labels and informed visual inference. Directions are wearer-relative.'
+
+    const content = [notice, attributionLine, method]
+
+    if (system.references?.length) {
+      const references = document.createElement('details')
+      references.className = 'asset-references'
+      const summary = document.createElement('summary')
+      summary.textContent = `Research sources (${system.references.length})`
+      const list = document.createElement('ul')
+
+      system.references.forEach((reference) => {
+        const item = document.createElement('li')
+        const link = document.createElement('a')
+        link.href = reference.url
+        link.target = '_blank'
+        link.rel = 'noreferrer'
+        link.textContent = reference.label
+        item.appendChild(link)
+        list.appendChild(item)
+      })
+
+      references.append(summary, list)
+      content.push(references)
     }
 
-    // Clear existing content
-    partsListContainer.innerHTML = ''
+    elements.credit.replaceChildren(...content)
+    elements.credit.hidden = false
+  }
+}
 
-    // Show placeholder if no parts found
-    if (groups.size === 0) {
-        partsListContainer.innerHTML = '<p class="dropdown-placeholder">No components found</p>'
-        return
-    }
+function bindControls() {
+  elements.search.addEventListener('input', () => renderPartList(elements.search.value))
 
-    // Use DocumentFragment for batch DOM insertion (better performance)
-    const fragment = document.createDocumentFragment()
+  elements.slider.addEventListener('input', () => {
+    viewer?.setExplosionAmount(Number(elements.slider.value))
+  })
 
-    // Create a list item for each group
-    groups.forEach((group, key) => {
-        const el = document.createElement('div')
-        el.className = 'part-item'
+  elements.slider.addEventListener('change', () => {
+    viewer?.fitCamera(!reduceMotion, { preserveDirection: true })
+  })
 
-        // Store part IDs in data attribute for click handler
-        el.dataset.partIds = JSON.stringify(group.ids)
+  elements.collapse.addEventListener('click', () => {
+    viewer?.setExplosionAmount(0, { animate: !reduceMotion })
+  })
 
-        // Render the part name with a caret icon
-        el.innerHTML = `
-            <span class="part-name">${group.displayName}</span>
-            <i class="ph ph-caret-right"></i>
-        `
+  elements.expand.addEventListener('click', () => {
+    viewer?.setExplosionAmount(100, { animate: !reduceMotion })
+  })
 
-        /**
-         * Click handler for part selection.
-         * Toggles highlight on the associated 3D parts.
-         */
-        el.addEventListener('click', () => {
-            const partIds = JSON.parse(el.dataset.partIds)
-            const isSelected = el.classList.contains('selected')
+  elements.resetCamera.addEventListener('click', () => viewer?.fitCamera(!reduceMotion))
+  elements.labels.addEventListener('change', () => viewer?.setLabelsEnabled(elements.labels.checked))
+  elements.autoRotate.addEventListener('change', () => viewer?.setAutoRotate(elements.autoRotate.checked))
 
-            if (isSelected) {
-                // Currently selected - unhighlight
-                el.classList.remove('selected')
-                viewer.unhighlightPart(partIds)
-            } else {
-                // Not selected - highlight
-                el.classList.add('selected')
-                viewer.highlightPart(partIds)
-            }
-        })
+  window.addEventListener('pagehide', () => viewer?.destroy(), { once: true })
+}
 
-        fragment.appendChild(el)
+function renderPartList(query = '') {
+  const filteredParts = filterComponents(system.parts, query)
+  const groups = groupComponents(filteredParts)
+  const fragment = document.createDocumentFragment()
+  const hasSearch = Boolean(query.trim())
+
+  elements.partsList.replaceChildren()
+  elements.componentCount.textContent = filteredParts.length === system.parts.length
+    ? String(system.parts.length).padStart(2, '0')
+    : `${filteredParts.length}/${system.parts.length}`
+  elements.noResults.hidden = filteredParts.length > 0
+
+  let groupIndex = 0
+  groups.forEach((parts, category) => {
+    const details = document.createElement('details')
+    details.className = 'component-group'
+    details.dataset.category = category
+
+    const savedOpenState = groupOpenState.get(category)
+    const defaultOpenState = system.id === 'table' || groupIndex === 0
+    const shouldOpen = hasSearch || parts.some((part) => viewer?.selectedPartId === part.id) || (savedOpenState ?? defaultOpenState)
+    details.open = shouldOpen
+
+    details.addEventListener('toggle', () => {
+      if (!hasSearch) groupOpenState.set(category, details.open)
     })
 
-    // Single DOM operation to add all items
-    partsListContainer.appendChild(fragment)
+    const summary = document.createElement('summary')
+    const groupLabel = document.createElement('span')
+    groupLabel.textContent = category
+    const groupCount = document.createElement('span')
+    groupCount.textContent = String(parts.length).padStart(2, '0')
+    summary.append(groupLabel, groupCount)
+
+    const rows = document.createElement('div')
+    rows.className = 'component-group-rows'
+
+    parts.forEach((part) => rows.appendChild(createPartRow(part)))
+    details.append(summary, rows)
+    fragment.appendChild(details)
+    groupIndex += 1
+  })
+
+  elements.partsList.appendChild(fragment)
+  syncPartRows()
+}
+
+function createPartRow(part) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'component-row'
+  button.dataset.partId = part.id
+  button.setAttribute('aria-pressed', String(viewer?.selectedPartId === part.id))
+  button.disabled = missingPartIds.has(part.id)
+  if (button.disabled) button.title = 'This component is not present in the loaded model.'
+
+  const index = document.createElement('span')
+  index.className = 'component-index'
+  index.textContent = part.index
+  const name = document.createElement('span')
+  name.className = 'component-name'
+  name.textContent = part.name
+  const arrow = document.createElement('span')
+  arrow.className = 'component-arrow'
+  arrow.setAttribute('aria-hidden', 'true')
+  arrow.textContent = '›'
+
+  button.append(index, name, arrow)
+  button.addEventListener('click', () => viewer?.toggleSelection(part.id))
+  button.addEventListener('pointerenter', () => viewer?.setHoveredPart(part.id))
+  button.addEventListener('pointerleave', () => {
+    if (viewer?.hoveredPartId === part.id) viewer.setHoveredPart(null)
+  })
+  button.addEventListener('focus', () => viewer?.setHoveredPart(part.id))
+  button.addEventListener('blur', () => {
+    if (viewer?.hoveredPartId === part.id) viewer.setHoveredPart(null)
+  })
+  button.addEventListener('keydown', handlePartRowKeyDown)
+
+  return button
+}
+
+function handlePartRowKeyDown(event) {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  const rows = [...elements.partsList.querySelectorAll('.component-row:not(:disabled)')]
+    .filter((row) => row.getClientRects().length > 0)
+  if (rows.length === 0) return
+  const currentIndex = rows.indexOf(event.currentTarget)
+  let nextIndex = currentIndex
+
+  if (event.key === 'ArrowDown') nextIndex = Math.min(rows.length - 1, currentIndex + 1)
+  if (event.key === 'ArrowUp') nextIndex = Math.max(0, currentIndex - 1)
+  if (event.key === 'Home') nextIndex = 0
+  if (event.key === 'End') nextIndex = rows.length - 1
+
+  event.preventDefault()
+  rows[nextIndex].focus()
+}
+
+function syncPartRows() {
+  elements.partsList.querySelectorAll('.component-row').forEach((row) => {
+    const isSelected = viewer?.selectedPartId === row.dataset.partId
+    const isHovered = viewer?.hoveredPartId === row.dataset.partId
+    row.setAttribute('aria-pressed', String(Boolean(isSelected)))
+    row.classList.toggle('is-hovered', Boolean(isHovered && !isSelected))
+  })
+}
+
+function renderComponentDetail() {
+  const part = system.parts.find((candidate) => candidate.id === viewer?.selectedPartId)
+  if (!part) {
+    const wrapper = document.createElement('div')
+    wrapper.className = 'detail-placeholder'
+    const eyebrow = document.createElement('p')
+    eyebrow.className = 'eyebrow'
+    eyebrow.textContent = 'INSPECTION NOTES'
+    const title = document.createElement('h2')
+    title.textContent = 'Select a component'
+    const copy = document.createElement('p')
+    copy.textContent = 'Choose a row or click the model. Select it again, click empty space, or press Escape to clear.'
+    wrapper.append(eyebrow, title, copy)
+    if (system.viewerNote) {
+      const viewerNote = document.createElement('p')
+      viewerNote.className = 'detail-note'
+      viewerNote.textContent = system.viewerNote
+      wrapper.append(viewerNote)
+    }
+    elements.detail.replaceChildren(wrapper)
+    return
+  }
+
+  const header = document.createElement('div')
+  header.className = 'detail-header'
+  const headerCopy = document.createElement('div')
+  const eyebrow = document.createElement('p')
+  eyebrow.className = 'eyebrow'
+  eyebrow.textContent = `${part.category} / ${part.index}`
+  const title = document.createElement('h2')
+  title.textContent = part.name
+  headerCopy.append(eyebrow, title)
+
+  const clearButton = document.createElement('button')
+  clearButton.type = 'button'
+  clearButton.className = 'clear-selection'
+  clearButton.setAttribute('aria-label', `Clear ${part.name} selection`)
+  clearButton.textContent = '×'
+  clearButton.addEventListener('click', () => viewer.clearSelection())
+  header.append(headerCopy, clearButton)
+
+  const description = document.createElement('p')
+  description.textContent = part.description
+
+  const detailContent = [header, description]
+
+  if (part.features?.length) {
+    const features = document.createElement('section')
+    features.className = 'detail-features'
+    const featuresTitle = document.createElement('h3')
+    featuresTitle.textContent = 'Look closer'
+    const list = document.createElement('ul')
+
+    part.features.forEach((feature) => {
+      const item = document.createElement('li')
+      const name = document.createElement('strong')
+      name.textContent = feature.name
+      const copy = document.createElement('span')
+      copy.textContent = feature.description
+      item.append(name, copy)
+      list.appendChild(item)
+    })
+
+    features.append(featuresTitle, list)
+    detailContent.push(features)
+  }
+
+  const partReferences = (part.sourceIds || [])
+    .map((sourceId) => system.references?.find((reference) => reference.id === sourceId))
+    .filter(Boolean)
+
+  if (partReferences.length) {
+    const sources = document.createElement('section')
+    sources.className = 'detail-sources'
+    const sourcesTitle = document.createElement('h3')
+    sourcesTitle.textContent = 'Reference basis'
+    const links = document.createElement('div')
+
+    partReferences.forEach((reference) => {
+      const link = document.createElement('a')
+      link.href = reference.url
+      link.target = '_blank'
+      link.rel = 'noreferrer'
+      link.textContent = reference.label
+      links.appendChild(link)
+    })
+
+    sources.append(sourcesTitle, links)
+    detailContent.push(sources)
+  }
+
+  const meta = document.createElement('div')
+  meta.className = 'detail-meta'
+  const evidence = evidenceLabels[part.evidence] || evidenceLabels['VIS-M']
+  const evidenceTag = document.createElement('span')
+  evidenceTag.className = `evidence-tag ${evidence.className}`
+  evidenceTag.textContent = evidence.label
+  evidenceTag.title = evidence.description
+  evidenceTag.setAttribute('aria-label', `${evidence.label}: ${evidence.description}`)
+  meta.appendChild(evidenceTag)
+
+  if (part.note) {
+    const note = document.createElement('p')
+    note.className = 'detail-note'
+    note.textContent = `Scope note — ${part.note}`
+    detailContent.push(note)
+  }
+
+  detailContent.push(meta)
+  elements.detail.replaceChildren(...detailContent)
+}
+
+function updateExplosionControls(amount) {
+  const rounded = Math.round(amount)
+  const mode = getViewMode(rounded)
+  elements.slider.value = String(rounded)
+  elements.slider.style.setProperty('--range-progress', `${rounded}%`)
+  elements.explosionOutput.value = `${rounded}%`
+  elements.explosionOutput.textContent = `${rounded}%`
+  elements.collapse.setAttribute('aria-pressed', String(mode === 'assembled'))
+  elements.expand.setAttribute('aria-pressed', String(mode === 'exploded'))
+}
+
+function updateLoadingProgress(progress) {
+  if (progress === null) {
+    elements.loading.classList.add('is-indeterminate')
+    elements.loadingCopy.textContent = 'Loading geometry…'
+    return
+  }
+
+  elements.loading.classList.remove('is-indeterminate')
+  const percent = Math.round(progress * 100)
+  elements.loading.style.setProperty('--load-progress', `${percent}%`)
+  elements.loadingCopy.textContent = percent < 100 ? `Loading geometry · ${percent}%` : 'Preparing components…'
+}
+
+function showError(message) {
+  elements.loading.classList.add('is-complete')
+  elements.errorCopy.textContent = message
+  elements.error.hidden = false
 }

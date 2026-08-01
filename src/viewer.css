@@ -1,718 +1,1068 @@
-/**
- * ================================================================================
- * TNKR - Interactive 3D Component Explorer
- * ================================================================================
- * FILE: src/viewer.css
- * PURPOSE: 3D Viewer page styles
- * 
- * DESCRIPTION:
- * This stylesheet defines the visual appearance of the TNKR viewer page
- * (viewer.html). It styles the sidebar controls, 3D viewer container,
- * video section, and all interactive UI elements.
- * 
- * PAGE LAYOUT:
- * - Sidebar (350px fixed width, left side) - Contains all controls and info
- * - Main Content (flexible, right side) - Contains 3D canvas and video section
- * 
- * DESIGN PHILOSOPHY:
- * - Dark theme consistent with landing page
- * - Frosted glass effect on sidebar for depth
- * - Subtle UI elements that don't distract from 3D content
- * - Smooth transitions and hover effects
- * - Custom styled form controls (range slider, toggle switch)
- * 
- * KEY COMPONENTS:
- * - Sidebar with blur effect
- * - Back button for navigation
- * - Action buttons (Assembled/Exploded)
- * - Range slider for explosion amount
- * - Toggle switch for auto-rotation
- * - Dropdown accordions (Learn, Components)
- * - Searchable parts list
- * - Video grid section
- * - Floating part labels in 3D view
- * 
- * DEPENDENCIES:
- * - Google Fonts: Inter (loaded in viewer.html)
- * - Works with SystemViewer.js for 3D canvas
- * - Works with VideoSection.js for video grid
- * 
- * AUTHOR: TNKR Development Team
- * ================================================================================
- */
-
-/* ==========================================================================
-   CSS CUSTOM PROPERTIES (VARIABLES)
-   ========================================================================== 
-   
-   Core design tokens specific to the viewer page.
-   Some overlap with style.css but defined separately to avoid dependency.
-*/
 :root {
-    /* Fixed width for the sidebar */
-    --sidebar-width: 350px;
-
-    /* Background color - pure black */
-    --bg-color: #000000;
-
-    /* Primary text color - white */
-    --text-primary: #ffffff;
-
-    /* Secondary text color - medium gray */
-    --text-secondary: #888888;
-
-    /* Accent color for active/focus states (blue) */
-    --accent-color: #4444ff;
-
-    /* Border color for UI elements */
-    --border-color: #222222;
+  color-scheme: dark;
+  --ink: #12110f;
+  --panel: #181714;
+  --panel-raised: #201e1a;
+  --line: #37332d;
+  --line-soft: #292621;
+  --paper: #f0e9dc;
+  --muted: #9e978a;
+  --faint: #706a60;
+  --accent: #d8783f;
+  --accent-soft: rgba(216, 120, 63, 0.14);
+  --preview: #d8d1c5;
+  --focus: #f3b078;
+  font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
 }
 
-/* ==========================================================================
-   BASE LAYOUT
-   ========================================================================== 
-   
-   Page-level layout using flexbox with sidebar + main content.
-*/
+* {
+  box-sizing: border-box;
+}
 
-/* Body fills viewport, flex layout for sidebar + content */
+[hidden] {
+  display: none !important;
+}
+
+html,
 body {
-    margin: 0;
-    overflow: hidden;
-    /* No scroll on body - scroll only in main content */
-    background: var(--bg-color);
-    color: var(--text-primary);
-    font-family: 'Inter', sans-serif;
-    display: flex;
-    height: 100vh;
+  margin: 0;
+  min-width: 320px;
+  min-height: 100%;
+  background: var(--ink);
+  color: var(--paper);
 }
 
-/* Main content area - flexible width, scrollable */
-#main-content {
-    flex-grow: 1;
-    /* Takes remaining space after sidebar */
-    height: 100%;
-    overflow-y: auto;
-    /* Allows scrolling to video section */
-    position: relative;
-    scroll-behavior: smooth;
-    /* Smooth scrolling when navigating */
+body {
+  min-height: 100vh;
+  min-height: 100svh;
+  overflow: hidden;
 }
 
-/* 3D Viewer container - full viewport height */
-#viewer-container {
-    width: 100%;
-    height: 100vh;
-    /* Full viewport height for immersive viewing */
-    position: relative;
+button,
+input {
+  font: inherit;
 }
 
-/* Three.js canvas - fills container completely */
-canvas {
-    width: 100%;
-    height: 100%;
-    outline: none;
-    /* Remove focus outline */
-    display: block;
-    /* Remove inline spacing */
+button,
+a,
+input {
+  -webkit-tap-highlight-color: transparent;
 }
 
-/* ==========================================================================
-   SIDEBAR
-   ========================================================================== 
-   
-   Fixed-width sidebar with frosted glass effect.
-   Contains all viewer controls and system information.
-*/
-#sidebar {
-    width: var(--sidebar-width);
-    height: 100%;
-    background: rgba(10, 10, 10, 0.95);
-    border-right: 1px solid var(--border-color);
-    display: flex;
-    flex-direction: column;
-    padding: 1.5rem;
-    z-index: 10;
-    /* Above 3D content */
-    backdrop-filter: blur(10px);
-    /* Frosted glass effect */
-    flex-shrink: 0;
-    /* Don't shrink when space is tight */
-    overflow-y: auto;
-    /* Enable scrolling when content overflows */
-    scrollbar-width: none;
-    /* Firefox: hide scrollbar */
-    -ms-overflow-style: none;
-    /* IE/Edge: hide scrollbar */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
-/* WebKit browsers (Chrome, Safari): hide scrollbar */
-#sidebar::-webkit-scrollbar {
-    display: none;
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-/* ==========================================================================
-   VIDEO SECTION
-   ========================================================================== 
-   
-   Grid layout for educational video cards below the 3D viewer.
-   Appears when scrolling down past the viewer.
-*/
-#video-section {
-    padding: 4rem 6rem;
-    background: #000000;
-    min-height: 50vh;
-    position: relative;
+.viewer-shell {
+  display: grid;
+  grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
+  grid-template-areas: "inspector stage";
+  min-height: 100vh;
+  min-height: 100svh;
 }
 
-/* Back Up Button - Fixed position in bottom right corner */
-.back-up-btn {
-    position: fixed;
-    bottom: 2rem;
-    right: 2rem;
-    padding: 12px 20px;
-    background: rgba(26, 26, 26, 0.95);
-    border: 1px solid var(--border-color);
-    border-radius: 8px;
-    color: white;
-    font-weight: 600;
-    font-size: 0.9rem;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    transition: all 0.3s ease;
-    backdrop-filter: blur(10px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-    z-index: 100;
+.inspector {
+  grid-area: inspector;
+  height: 100vh;
+  height: 100svh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  scrollbar-color: var(--line) transparent;
 }
 
-.back-up-btn:hover {
-    background: rgba(68, 68, 255, 0.3);
-    border-color: var(--accent-color);
-    transform: translateY(-2px);
-    box-shadow: 0 6px 16px rgba(68, 68, 255, 0.3);
+.inspector-header,
+.system-tabs,
+.system-intro,
+.viewer-controls,
+.components-panel,
+.component-detail,
+.asset-credit {
+  padding-inline: 24px;
 }
 
-.back-up-btn i {
-    font-size: 1.2rem;
+.inspector-header {
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
 }
 
-/* Section title for videos */
-.video-section-title {
-    font-size: 2.5rem;
-    font-weight: 700;
-    margin-bottom: 3rem;
-    color: white;
+.wordmark {
+  color: var(--paper);
+  text-decoration: none;
+  font-weight: 800;
+  letter-spacing: -0.06em;
+  font-size: 1.18rem;
 }
 
-/* Video cards grid - 3 columns on desktop */
-.video-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 2rem;
-    max-width: 1400px;
-    margin: 0 auto;
+.edition-label,
+.eyebrow,
+.stage-header,
+.count-badge,
+.component-index,
+.evidence-tag,
+.asset-credit {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
 }
 
-/* Individual video card - clickable link */
-.video-card {
-    display: block;
-    text-decoration: none;
-    color: white;
-    transition: transform 0.2s;
+.edition-label {
+  color: var(--faint);
+  font-size: 0.63rem;
 }
 
-/* Video card hover - lifts up slightly */
-.video-card:hover {
-    transform: translateY(-5px);
+.system-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--line);
 }
 
-/* Thumbnail container with aspect ratio */
-.video-thumbnail {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 16/9;
-    /* Standard video ratio */
-    background: #1a1a1a;
-    border-radius: 4px;
-    overflow: hidden;
-    margin-bottom: 1rem;
+.system-tabs a {
+  min-height: 36px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.82rem;
+  font-weight: 650;
+  border: 1px solid var(--line);
+  transition: color 160ms ease, background 160ms ease, border-color 160ms ease;
 }
 
-/* Thumbnail image - fills container */
-.video-thumbnail img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transition: opacity 0.2s;
+.system-tabs a + a {
+  border-left: 0;
 }
 
-/* Thumbnail dims on hover */
-.video-card:hover .video-thumbnail img {
-    opacity: 0.8;
+.system-tabs a:hover {
+  color: var(--paper);
 }
 
-/* Play button overlay - centered on thumbnail */
-.play-overlay {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    font-size: 3rem;
-    opacity: 0;
-    /* Hidden by default */
-    transition: opacity 0.2s;
-    color: white;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+.system-tabs a[aria-current="page"] {
+  color: var(--paper);
+  background: var(--panel-raised);
+  border-color: #575046;
 }
 
-/* Play button appears on hover */
-.video-card:hover .play-overlay {
-    opacity: 1;
+.system-intro {
+  padding-block: 28px 26px;
+  border-bottom: 1px solid var(--line);
 }
 
-/* Video title below thumbnail */
-.video-title {
-    font-size: 1.1rem;
-    font-weight: 600;
-    margin: 0;
-    line-height: 1.4;
-    text-align: center;
+.eyebrow {
+  margin: 0 0 9px;
+  color: var(--accent);
+  font-size: 0.64rem;
+  font-weight: 700;
 }
 
-/* ==========================================================================
-   SIDEBAR COMPONENTS
-   ========================================================================== 
-   
-   Individual UI elements within the sidebar.
-*/
-
-/* Back button - returns to landing page */
-.back-button {
-    background: transparent;
-    border: 1px solid var(--border-color);
-    color: var(--text-secondary);
-    padding: 8px 16px;
-    border-radius: 6px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 0.9rem;
-    width: fit-content;
-    margin-bottom: 2rem;
-    transition: all 0.2s;
-    text-decoration: none;
-    /* Remove link underline */
+.system-intro h1,
+.section-heading h2,
+.component-detail h2,
+.error-state h2 {
+  margin: 0;
+  letter-spacing: -0.03em;
 }
 
-/* Back button hover - becomes more prominent */
-.back-button:hover {
-    border-color: var(--text-primary);
-    color: var(--text-primary);
+.system-intro h1 {
+  max-width: 290px;
+  font-size: clamp(1.8rem, 3vw, 2.3rem);
+  line-height: 1.02;
 }
 
-/* System title in sidebar */
-.system-title {
-    font-size: 2rem;
-    font-weight: 700;
-    margin-bottom: 0.5rem;
+.system-intro > p:last-child {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 0.89rem;
+  line-height: 1.58;
 }
 
-/* System description in sidebar */
-.system-desc {
-    color: var(--text-secondary);
-    font-size: 1rem;
-    margin-bottom: 2rem;
-    line-height: 1.5;
+.viewer-controls {
+  padding-block: 22px 24px;
+  border-bottom: 1px solid var(--line);
 }
 
-/* ==========================================================================
-   ACTION BUTTONS (Assembled/Exploded)
-   ========================================================================== 
-   
-   Toggle buttons for switching between view modes.
-*/
-
-/* Button container - flexbox with equal width buttons */
-.controls {
-    display: flex;
-    gap: 1rem;
-    margin-bottom: 2rem;
+.section-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
 }
 
-/* Individual action button */
-.action-btn {
-    flex: 1;
-    /* Equal width */
-    padding: 12px;
-    border-radius: 8px;
-    border: 1px solid var(--border-color);
-    background: #1a1a1a;
-    color: white;
-    cursor: pointer;
-    font-weight: 600;
-    transition: all 0.2s;
+.section-heading h2 {
+  font-size: 1.12rem;
+  font-weight: 680;
 }
 
-/* Button hover state */
-.action-btn:hover {
-    background: #252525;
-    border-color: var(--text-primary);
+.compact-heading {
+  align-items: center;
+  margin-bottom: 12px;
 }
 
-/* Active/selected button - blue background */
-.action-btn.active {
-    background: var(--accent-color);
-    border-color: var(--accent-color);
+.compact-heading output {
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
 }
 
-/* ==========================================================================
-   EXPLOSION SLIDER
-   ========================================================================== 
-   
-   Range slider for controlling explosion amount (0-100%).
-   Custom styled to match dark theme with yellow thumb.
-*/
-
-/* Slider container */
-.slider-container {
-    margin-bottom: 1.5rem;
+.mode-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
 }
 
-/* Slider label */
-.slider-container label {
-    display: block;
-    color: var(--text-secondary);
-    font-size: 0.85rem;
-    margin-bottom: 0.5rem;
+.mode-buttons button {
+  min-height: 39px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 670;
 }
 
-/* Custom range slider - track */
-.slider-container input[type="range"] {
-    width: 100%;
-    height: 6px;
-    border-radius: 3px;
-    background: #333;
-    outline: none;
-    appearance: none;
-    -webkit-appearance: none;
-    cursor: pointer;
+.mode-buttons button + button {
+  border-left: 0;
 }
 
-/* Slider thumb (WebKit browsers - Chrome, Safari) */
-.slider-container input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: #ffcc00;
-    /* Yellow - matches highlight color */
-    cursor: pointer;
-    border: 2px solid #222;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+.mode-buttons button:hover {
+  color: var(--paper);
 }
 
-/* Slider thumb (Firefox) */
-.slider-container input[type="range"]::-moz-range-thumb {
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: #ffcc00;
-    cursor: pointer;
-    border: 2px solid #222;
+.mode-buttons button[aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--accent-soft);
+  border-color: var(--accent);
 }
 
-/* ==========================================================================
-   AUTO ROTATION TOGGLE SWITCH
-   ========================================================================== 
-   
-   Custom toggle switch for enabling/disabling auto-rotation.
-   iOS-style switch with smooth animation.
-*/
-
-/* Toggle container - acts as label */
-.toggle-switch {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 1.5rem;
-    cursor: pointer;
-    user-select: none;
-    /* Prevent text selection on click */
+.range-field {
+  display: block;
+  padding-block: 15px 12px;
 }
 
-/* Hide the actual checkbox */
-.toggle-switch input {
-    display: none;
+.range-field input {
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: ew-resize;
 }
 
-/* Switch track (background) */
-.toggle-slider {
-    width: 36px;
-    height: 20px;
-    background: #333;
-    border-radius: 10px;
-    position: relative;
-    transition: background 0.2s;
+.range-field input::-webkit-slider-runnable-track {
+  height: 2px;
+  background: linear-gradient(to right, var(--accent) 0 var(--range-progress, 0%), var(--line) var(--range-progress, 0%) 100%);
 }
 
-/* Switch thumb (circular button) */
-.toggle-slider::after {
-    content: '';
-    position: absolute;
-    width: 16px;
-    height: 16px;
-    background: #888;
-    border-radius: 50%;
-    top: 2px;
-    left: 2px;
-    transition: all 0.2s;
+.range-field input::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -6px;
+  appearance: none;
+  border-radius: 50%;
+  border: 2px solid var(--paper);
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--ink);
 }
 
-/* Checked state - track turns blue */
-.toggle-switch input:checked+.toggle-slider {
-    background: #4444ff;
+.range-field input::-moz-range-track {
+  height: 2px;
+  background: var(--line);
 }
 
-/* Checked state - thumb moves right and turns white */
-.toggle-switch input:checked+.toggle-slider::after {
-    left: 18px;
-    background: white;
+.range-field input::-moz-range-progress {
+  height: 2px;
+  background: var(--accent);
 }
 
-/* Toggle label text */
-.toggle-label {
-    color: var(--text-secondary);
-    font-size: 0.85rem;
+.range-field input::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--paper);
+  background: var(--accent);
 }
 
-/* ==========================================================================
-   DROPDOWN SECTIONS (Learn, Components)
-   ========================================================================== 
-   
-   Accordion-style dropdowns for organizing sidebar content.
-*/
-
-/* Dropdown container */
-.dropdown-section {
-    margin-bottom: 0.5rem;
+.utility-controls {
+  display: flex;
+  align-items: center;
+  gap: 15px;
 }
 
-/* Dropdown header button - click to expand/collapse */
-.dropdown-header {
-    width: 100%;
-    padding: 12px 16px;
-    background: #1a1a1a;
-    border: 1px solid var(--border-color);
-    border-radius: 8px;
-    color: white;
-    font-weight: 600;
-    cursor: pointer;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    transition: all 0.2s;
+.text-button,
+.check-control {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 630;
 }
 
-/* Dropdown header hover */
-.dropdown-header:hover {
-    background: #252525;
-    border-color: var(--text-primary);
+.text-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
 }
 
-/* Open state - rounded only on top */
-.dropdown-header.open {
-    border-radius: 8px 8px 0 0;
-    border-bottom-color: transparent;
+.text-button:hover {
+  color: var(--paper);
 }
 
-/* Caret icon rotates when open */
-.dropdown-header i {
-    transition: transform 0.2s;
+.check-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
 }
 
-.dropdown-header.open i {
-    transform: rotate(180deg);
+.check-control input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
 }
 
-/* Dropdown content container - hidden by default */
-.dropdown-content {
-    display: none;
-    background: rgba(26, 26, 26, 0.8);
-    border: 1px solid var(--border-color);
-    border-top: none;
-    border-radius: 0 0 8px 8px;
-    padding: 12px;
-    max-height: 250px;
-    overflow-y: auto;
-    /* Scrollable if many items */
+.components-panel {
+  padding-block: 25px 20px;
+  border-bottom: 1px solid var(--line);
 }
 
-/* Open state - shows content */
-.dropdown-content.open {
-    display: block;
+.count-badge {
+  min-width: 28px;
+  padding: 3px 6px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  text-align: center;
+  font-size: 0.62rem;
 }
 
-/* Placeholder text in empty dropdowns */
-.dropdown-placeholder {
-    color: var(--text-secondary);
-    font-size: 0.85rem;
-    text-align: center;
-    padding: 1rem;
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 41px;
+  margin-bottom: 15px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: var(--ink);
 }
 
-/* ==========================================================================
-   HOW TO TNKR BUTTON
-   ========================================================================== 
-   
-   Special navigation button that scrolls to the video section.
-*/
-.how-to-tnkr-btn {
-    margin-top: 1rem;
+.search-field:focus-within {
+  border-color: var(--focus);
 }
 
-.how-to-tnkr-btn:hover {
-    background: rgba(68, 68, 255, 0.3);
-    border-color: var(--accent-color);
+.search-field svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--faint);
+  stroke-width: 1.5;
 }
 
-/* ==========================================================================
-   SEARCH INPUT
-   ========================================================================== 
-   
-   Text input for searching/filtering the components list.
-*/
-.search-input {
-    width: 100%;
-    padding: 10px 12px;
-    background: #0a0a0a;
-    border: 1px solid var(--border-color);
-    border-radius: 6px;
-    color: white;
-    font-size: 0.9rem;
-    margin-bottom: 0.75rem;
-    outline: none;
-    transition: border-color 0.2s;
+.search-field input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--paper);
+  font-size: 0.8rem;
 }
 
-/* Placeholder text styling */
-.search-input::placeholder {
-    color: var(--text-secondary);
+.search-field input::placeholder {
+  color: var(--faint);
 }
 
-/* Focus state - blue border */
-.search-input:focus {
-    border-color: var(--accent-color);
-}
-
-/* ==========================================================================
-   PARTS LIST
-   ========================================================================== 
-   
-   Scrollable list of clickable part/component items.
-*/
-
-/* Parts list container */
 .parts-list {
-    flex-grow: 1;
+  display: grid;
+  gap: 9px;
+}
+
+.component-group {
+  border-top: 1px solid var(--line-soft);
+}
+
+.component-group:last-child {
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.component-group summary {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.component-group summary::-webkit-details-marker {
+  display: none;
+}
+
+.component-group summary::after {
+  content: "+";
+  color: var(--faint);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.component-group[open] summary::after {
+  content: "−";
+}
+
+.component-group-rows {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 8px;
+}
+
+.component-row {
+  position: relative;
+  width: 100%;
+  min-height: 43px;
+  display: grid;
+  grid-template-columns: 29px minmax(0, 1fr) 12px;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px 7px 8px;
+  border: 1px solid transparent;
+  border-left-width: 2px;
+  background: transparent;
+  color: var(--paper);
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.component-row:hover,
+.component-row.is-hovered {
+  background: rgba(240, 233, 220, 0.055);
+  border-color: var(--line);
+}
+
+.component-row[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: rgba(216, 120, 63, 0.45);
+  border-left-color: var(--accent);
+}
+
+.component-row:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.component-index {
+  color: var(--faint);
+  font-size: 0.6rem;
+}
+
+.component-row[aria-pressed="true"] .component-index {
+  color: var(--accent);
+}
+
+.component-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.77rem;
+  font-weight: 620;
+}
+
+.component-arrow {
+  color: var(--faint);
+  font-size: 0.75rem;
+}
+
+.empty-state {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.component-detail {
+  padding-block: 24px 26px;
+  min-height: 188px;
+  border-bottom: 1px solid var(--line);
+}
+
+.component-detail h2 {
+  font-size: 1.24rem;
+  line-height: 1.18;
+}
+
+.component-detail p:not(.eyebrow) {
+  margin: 11px 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.62;
+}
+
+.detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 15px;
+}
+
+.detail-features,
+.detail-sources {
+  margin-top: 17px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.detail-features h3,
+.detail-sources h3 {
+  margin: 0 0 9px;
+  color: var(--faint);
+  font-size: 0.55rem;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+.detail-features ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.detail-features li {
+  display: grid;
+  gap: 3px;
+}
+
+.detail-features strong {
+  color: var(--paper);
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+
+.detail-features span,
+.detail-note {
+  color: var(--muted);
+  font-size: 0.62rem;
+  line-height: 1.55;
+}
+
+.detail-sources div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+}
+
+.detail-sources a {
+  color: var(--muted);
+  font-size: 0.58rem;
+  line-height: 1.45;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+}
+
+.detail-sources a:hover {
+  color: var(--paper);
+}
+
+.detail-note {
+  margin: 14px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid rgba(190, 164, 104, 0.42);
+}
+
+.evidence-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 21px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.55rem;
+}
+
+.evidence-tag.documented {
+  color: #b9d6c2;
+  border-color: rgba(113, 163, 126, 0.5);
+}
+
+.evidence-tag.inference {
+  color: #d8c89f;
+  border-color: rgba(190, 164, 104, 0.48);
+}
+
+.clear-selection {
+  border: 0;
+  background: none;
+  color: var(--faint);
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.clear-selection:hover {
+  color: var(--paper);
+}
+
+.asset-credit {
+  padding-block: 18px 28px;
+  color: var(--faint);
+  font-size: 0.55rem;
+  line-height: 1.75;
+}
+
+.asset-credit p {
+  margin: 0 0 8px;
+}
+
+.asset-credit .credit-notice {
+  color: #d8c89f;
+}
+
+.asset-credit .credit-method {
+  color: var(--muted);
+}
+
+.asset-credit a {
+  color: var(--muted);
+  text-underline-offset: 3px;
+}
+
+.asset-references {
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.asset-references summary {
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.asset-references ul {
+  display: grid;
+  gap: 5px;
+  margin: 9px 0 0;
+  padding-left: 16px;
+}
+
+.stage {
+  grid-area: stage;
+  position: relative;
+  min-width: 0;
+  height: 100vh;
+  height: 100svh;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 45%, rgba(255, 242, 219, 0.045), transparent 43%),
+    linear-gradient(var(--ink), #0d0c0b);
+  isolation: isolate;
+}
+
+.stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.25;
+  background-image:
+    linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: linear-gradient(to bottom, transparent, black 30%, transparent 95%);
+}
+
+#three-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+
+#three-canvas:active {
+  cursor: grabbing;
+}
+
+#three-canvas.is-part-hovered {
+  cursor: pointer;
+}
+
+.stage-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 0 24px;
+  color: var(--faint);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  pointer-events: none;
+  font-size: 0.57rem;
+}
+
+.stage-legend {
+  position: absolute;
+  right: 22px;
+  bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--faint);
+  pointer-events: none;
+  font-size: 0.64rem;
+}
+
+.stage-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-swatch {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+}
+
+.legend-swatch.selected {
+  color: var(--accent);
+  background: var(--accent);
+}
+
+.legend-swatch.hover {
+  color: var(--preview);
+}
+
+.loading-state,
+.error-state {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  text-align: center;
+  background: var(--ink);
+  transition: opacity 240ms ease, visibility 240ms ease;
+}
+
+.loading-state.is-complete {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.loading-state {
+  gap: 13px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+}
+
+.loading-line {
+  width: 180px;
+  height: 2px;
+  display: block;
+  overflow: hidden;
+  background: var(--line);
+}
+
+.loading-line > span {
+  width: var(--load-progress, 15%);
+  height: 100%;
+  display: block;
+  background: var(--accent);
+  transition: width 180ms ease;
+}
+
+.loading-state.is-indeterminate .loading-line > span {
+  width: 35%;
+  animation: loading-scan 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes loading-scan {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(285%); }
+}
+
+.error-state {
+  z-index: 4;
+  padding: 30px;
+}
+
+.error-state h2 {
+  font-size: 1.5rem;
+}
+
+.error-state p:not(.eyebrow) {
+  max-width: 480px;
+  margin: 12px 0 20px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.error-state a {
+  color: var(--paper);
+  text-underline-offset: 4px;
+}
+
+.model-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  max-width: 210px;
+  padding: 6px 8px;
+  color: var(--paper);
+  border: 1px solid rgba(216, 120, 63, 0.62);
+  background: rgba(24, 23, 20, 0.9);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: 0.68rem;
+  font-weight: 680;
+}
+
+.model-label::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 1px;
+  height: 13px;
+  background: var(--accent);
+}
+
+@media (max-width: 980px) and (min-width: 721px) {
+  .inspector-header,
+  .system-tabs,
+  .system-intro,
+  .viewer-controls,
+  .components-panel,
+  .component-detail,
+  .asset-credit {
+    padding-inline: 20px;
+  }
+}
+
+@media (max-width: 980px) and (min-width: 901px) {
+  .viewer-shell {
+    grid-template-columns: 320px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) and (min-width: 721px) {
+  body {
+    overflow: auto;
+  }
+
+  .viewer-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "stage"
+      "inspector";
+    min-height: 100%;
+  }
+
+  .stage {
+    height: 68vh;
+    height: 68svh;
+    min-height: 520px;
+    max-height: 740px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .inspector {
+    height: auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+    grid-template-areas:
+      "header header"
+      "tabs tabs"
+      "intro controls"
+      "components detail"
+      "credit credit";
+    align-content: start;
+    overflow: visible;
+    border-right: 0;
+  }
+
+  .inspector-header {
+    grid-area: header;
+  }
+
+  .system-tabs {
+    grid-area: tabs;
+  }
+
+  .system-intro {
+    grid-area: intro;
+  }
+
+  .viewer-controls {
+    grid-area: controls;
+  }
+
+  .components-panel {
+    grid-area: components;
+  }
+
+  .component-detail {
+    grid-area: detail;
+    position: sticky;
+    top: 0;
+    align-self: start;
+    max-height: 100vh;
+    max-height: 100svh;
     overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
+    background: var(--panel);
+    z-index: 1;
+  }
+
+  .asset-credit {
+    grid-area: credit;
+  }
+
+  .system-intro,
+  .components-panel {
+    min-width: 0;
+    border-right: 1px solid var(--line);
+  }
+
+  .viewer-controls,
+  .component-detail {
+    min-width: 0;
+  }
 }
 
-/* Individual part item - clickable */
-.part-item {
-    padding: 12px;
-    border-radius: 8px;
-    background: transparent;
-    cursor: pointer;
-    transition: background 0.2s;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+@media (max-width: 720px) {
+  body {
+    overflow: auto;
+  }
+
+  .viewer-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "stage"
+      "inspector";
+    min-height: 100%;
+  }
+
+  .stage {
+    height: 62vh;
+    height: 62svh;
+    min-height: 440px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .inspector {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+    border-right: 0;
+  }
+
+  .inspector-header {
+    min-height: 60px;
+  }
+
+  .edition-label {
+    display: none;
+  }
+
+  .stage-header {
+    min-height: 48px;
+    padding-inline: 16px;
+  }
+
+  .stage-header span:last-child {
+    display: none;
+  }
+
+  .stage-legend {
+    right: 15px;
+    bottom: 14px;
+  }
 }
 
-/* Part item hover */
-.part-item:hover {
-    background: rgba(255, 255, 255, 0.05);
+@media (max-width: 420px) {
+  .inspector-header,
+  .system-tabs,
+  .system-intro,
+  .viewer-controls,
+  .components-panel,
+  .component-detail,
+  .asset-credit {
+    padding-inline: 18px;
+  }
+
+  .stage {
+    min-height: 390px;
+  }
+
+  .utility-controls {
+    gap: 12px;
+  }
 }
 
-/* Selected part item - yellow highlight */
-.part-item.selected {
-    background: rgba(255, 204, 0, 0.2);
-    border: 1px solid #ffcc00;
-}
-
-/* Part name text */
-.part-name {
-    font-weight: 500;
-}
-
-/* Part info section (unused but reserved) */
-.part-info {
-    margin-top: auto;
-    padding-top: 1rem;
-    border-top: 1px solid var(--border-color);
-}
-
-/* ==========================================================================
-   CUSTOM SCROLLBAR (Parts List)
-   ========================================================================== 
-   
-   Thin, subtle scrollbar for the parts list.
-*/
-.parts-list::-webkit-scrollbar {
-    width: 6px;
-}
-
-.parts-list::-webkit-scrollbar-track {
-    background: transparent;
-}
-
-.parts-list::-webkit-scrollbar-thumb {
-    background: #333;
-    border-radius: 3px;
-}
-
-/* ==========================================================================
-   3D VIEWER PART LABELS
-   ========================================================================== 
-   
-   Floating labels that appear above highlighted parts in the 3D view.
-   Positioned absolutely and updated by JavaScript each frame.
-*/
-
-/* Part label bubble */
-.part-label {
-    position: absolute;
-    background: #666666;
-    color: white;
-    padding: 6px 12px;
-    border-radius: 6px;
-    font-size: 0.85rem;
-    font-weight: 500;
-    pointer-events: none;
-    /* Don't interfere with 3D interaction */
-    white-space: nowrap;
-    z-index: 100;
-    transform: translate(-50%, -100%);
-    /* Center above the point */
-    margin-top: -10px;
-    /* Add space above the part */
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
-}
-
-/* Triangle pointer below the label (points down at the part) */
-.part-label::after {
-    content: '';
-    position: absolute;
-    bottom: -6px;
-    left: 50%;
-    transform: translateX(-50%);
-    border-left: 6px solid transparent;
-    border-right: 6px solid transparent;
-    border-top: 6px solid #666666;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

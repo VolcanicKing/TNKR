@@ -1,915 +1,673 @@
-/**
- * ================================================================================
- * TNKR - Interactive 3D Component Explorer
- * ================================================================================
- * FILE: src/SystemViewer.js
- * PURPOSE: Core 3D rendering engine and interaction handler
- * 
- * DESCRIPTION:
- * This is the heart of the TNKR application - a class that manages the entire
- * 3D viewing experience. It uses Three.js to create and render a 3D scene,
- * loads GLTF/GLB models, and provides methods for user interaction such as
- * expanding/collapsing the model, highlighting parts, and controlling the camera.
- * 
- * KEY RESPONSIBILITIES:
- * - Initialize Three.js scene with proper lighting, camera, and renderer
- * - Load GLTF/GLB 3D models and extract individual parts
- * - Implement exploded view animations using GSAP
- * - Handle part highlighting (from sidebar clicks and 3D clicks)
- * - Manage floating part labels that follow 3D objects
- * - Control auto-rotation behavior
- * - Handle window resize events
- * - Provide continuous render loop with animation updates
- * 
- * THREE.JS CONCEPTS USED:
- * - Scene: The container for all 3D objects
- * - PerspectiveCamera: Provides realistic perspective projection
- * - WebGLRenderer: Renders the scene using WebGL
- * - OrbitControls: Allows user to rotate, zoom, and pan the camera
- * - Raycaster: Detects which 3D object the user clicked on
- * - GLTFLoader: Loads .glb/.gltf 3D model files
- * 
- * DEPENDENCIES:
- * - three: Three.js core library for 3D rendering
- * - three/examples/jsm/loaders/GLTFLoader: Loads GLTF 3D models
- * - three/examples/jsm/controls/OrbitControls: Camera orbit controls
- * - gsap: Animation library for smooth expand/collapse animations
- * 
- * AUTHOR: TNKR Development Team
- * ================================================================================
- */
-
-// Three.js core library - provides all 3D rendering capabilities
 import * as THREE from 'three'
-
-// GLTF Loader - loads .glb and .gltf 3D model files (industry standard format)
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-
-// Orbit Controls - allows users to rotate, zoom, and pan the camera with mouse/touch
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-
-// GSAP - professional animation library for smooth transitions
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import gsap from 'gsap'
 
-// ============================================================================
-// CONSTANTS - Extracted for maintainability and performance
-// ============================================================================
+const SELECTED_COLOR = new THREE.Color(0xd8783f)
+const HOVER_COLOR = new THREE.Color(0xf3eadb)
+const POINTER_CLICK_TOLERANCE = 6
+const CAMERA_FIT_PADDING = 1.14
+const DEFAULT_BACKGROUND_COLOR = '#12110f'
 
-/** Background color for the 3D scene (dark theme) */
-const SCENE_BACKGROUND_COLOR = 0x0a0a0a
+export const DEFAULT_LIGHTING = Object.freeze({
+  exposure: 0.9,
+  environmentIntensity: 1,
+  hemisphereIntensity: 0.85,
+  explodedHemisphereBoost: 0,
+  keyIntensity: 1.7,
+  rimIntensity: 0.7
+})
 
-/** Highlight color for selected parts (yellow glow) */
-const HIGHLIGHT_COLOR = 0xffcc00
+export const resolveLightingProfile = (overrides = {}) => Object.fromEntries(
+  Object.entries(DEFAULT_LIGHTING).map(([key, fallback]) => [
+    key,
+    Number.isFinite(overrides?.[key]) ? Math.max(0, overrides[key]) : fallback
+  ])
+)
 
-/** Intensity of the emissive highlight effect */
-const HIGHLIGHT_INTENSITY = 0.15
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
+const canonicalName = (value = '') => value.toLocaleLowerCase().replace(/[\s_]+/g, '-').replace(/-+/g, '-')
 
-/** Camera field of view in degrees */
-const CAMERA_FOV = 45
-
-/** Near clipping plane distance */
-const CAMERA_NEAR = 0.1
-
-/** Far clipping plane distance */
-const CAMERA_FAR = 1000
-
-/** Maximum pixel ratio for renderer (limits retina overhead) */
-const MAX_PIXEL_RATIO = 2
-
-/** Damping factor for orbit controls */
-const CONTROLS_DAMPING = 0.05
-
-/** Auto-rotation speed in degrees per second */
-const AUTO_ROTATE_SPEED = 1.0
-
-/** Animation duration for expand/collapse in seconds */
-const ANIMATION_DURATION = 1
-
-/** Camera zoom multiplier (closer = smaller value) */
-const CAMERA_ZOOM_FACTOR = 0.6
-
-/** Ambient light intensity */
-const AMBIENT_LIGHT_INTENSITY = 0.6
-
-/** Main directional light intensity */
-const MAIN_LIGHT_INTENSITY = 1
-
-/** Back/rim light intensity */
-const BACK_LIGHT_INTENSITY = 0.5
-
-/**
- * SystemViewer Class
- * 
- * A comprehensive 3D viewer component for displaying and interacting with
- * system models. Handles all aspects of 3D rendering, model loading,
- * user interaction, and animations.
- * 
- * @example
- * const canvas = document.getElementById('three-canvas')
- * const viewer = new SystemViewer(canvas)
- * await viewer.loadModel('/models/table.glb', systemConfig)
- * viewer.expand()  // Show exploded view
- */
 export class SystemViewer {
-    /**
-     * Create a new SystemViewer instance.
-     * 
-     * Initializes the Three.js scene with:
-     * - Dark background matching the app theme
-     * - Three-point lighting setup for professional look
-     * - Perspective camera with auto-fit to model
-     * - WebGL renderer with antialiasing
-     * - Orbit controls for camera manipulation
-     * 
-     * @param {HTMLCanvasElement} canvas - The canvas element to render to
-     */
-    constructor(canvas) {
-        /** @type {HTMLCanvasElement} The canvas element for WebGL rendering */
-        this.canvas = canvas
+  constructor(canvas, options = {}) {
+    this.canvas = canvas
+    this.container = canvas.parentElement
+    this.options = options
 
-        /** @type {THREE.Scene|null} The Three.js scene containing all 3D objects */
-        this.scene = null
+    this.scene = new THREE.Scene()
+    this.scene.background = new THREE.Color(DEFAULT_BACKGROUND_COLOR)
 
-        /** @type {THREE.PerspectiveCamera|null} The camera for viewing the scene */
-        this.camera = null
+    this.camera = new THREE.PerspectiveCamera(38, 1, 0.05, 2000)
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = DEFAULT_LIGHTING.exposure
 
-        /** @type {THREE.WebGLRenderer|null} The WebGL renderer */
-        this.renderer = null
+    const pmrem = new THREE.PMREMGenerator(this.renderer)
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    this.scene.environmentIntensity = DEFAULT_LIGHTING.environmentIntensity
+    pmrem.dispose()
 
-        /** @type {THREE.Object3D|null} The loaded 3D model */
-        this.model = null
+    this.hemisphereLight = new THREE.HemisphereLight(0xf3eadb, 0x24211d, DEFAULT_LIGHTING.hemisphereIntensity)
+    this.scene.add(this.hemisphereLight)
+    this.keyLight = new THREE.DirectionalLight(0xfff4df, DEFAULT_LIGHTING.keyIntensity)
+    this.keyLight.position.set(5, 9, 7)
+    this.scene.add(this.keyLight)
+    this.rimLight = new THREE.DirectionalLight(0xb5cad1, DEFAULT_LIGHTING.rimIntensity)
+    this.rimLight.position.set(-7, 5, -6)
+    this.scene.add(this.rimLight)
+    this.lightingProfile = resolveLightingProfile()
 
-        /** 
-         * @type {Map<string, THREE.Mesh>} 
-         * Map of part name to its 3D mesh object for quick lookup
-         */
-        this.parts = new Map()
+    this.controls = new OrbitControls(this.camera, this.canvas)
+    this.controls.enableDamping = true
+    this.controls.dampingFactor = 0.065
+    this.controls.enablePan = false
+    this.controls.autoRotate = true
+    this.controls.autoRotateSpeed = 0.7
 
-        /** 
-         * @type {Map<string, THREE.Vector3>} 
-         * Map of part name to its original position (for collapse animation)
-         */
-        this.originalPositions = new Map()
+    this.model = null
+    this.sourceRoot = null
+    this.systemConfig = null
+    this.modelSize = new THREE.Vector3(1, 1, 1)
+    this.parts = new Map()
+    this.meshToPart = new WeakMap()
+    this.raycastMeshes = []
+    this.originalPositions = new Map()
+    this.originalMaterials = new Map()
+    this.materialVariants = new Map()
+    this.localDirectOffsets = new Map()
+    this.localMacroOffsets = new Map()
+    this.localDetailOffsets = new Map()
+    this.selectedPartId = null
+    this.hoveredPartId = null
+    this.labelsEnabled = true
+    this.autoRotateEnabled = true
+    this.isInteracting = false
+    this.explosion = { value: 0 }
+    this.explosionTween = null
+    this.pointerStart = null
+    this.labelElement = null
+    this.animationFrame = null
 
-        /** @type {boolean} Whether the model is currently in exploded view */
-        this.isExpanded = false
+    this.raycaster = new THREE.Raycaster()
+    this.pointer = new THREE.Vector2()
+    this.tempBox = new THREE.Box3()
+    this.tempCenter = new THREE.Vector3()
+    this.tempScreen = new THREE.Vector3()
 
-        /** @type {THREE.Mesh|null} Currently selected part (legacy, may be unused) */
-        this.selectedPart = null
+    this.onSelectionChange = options.onSelectionChange || (() => {})
+    this.onHoverChange = options.onHoverChange || (() => {})
+    this.onExplosionChange = options.onExplosionChange || (() => {})
+    this.onLoadProgress = options.onLoadProgress || (() => {})
 
-        /** 
-         * @type {Set<string>} 
-         * Set of part names that are currently highlighted (from 3D clicks)
-         */
-        this.highlightedParts = new Set()
+    this.boundPointerDown = this.handlePointerDown.bind(this)
+    this.boundPointerMove = this.handlePointerMove.bind(this)
+    this.boundPointerUp = this.handlePointerUp.bind(this)
+    this.boundPointerLeave = this.handlePointerLeave.bind(this)
+    this.boundKeyDown = this.handleKeyDown.bind(this)
+    this.boundAnimate = this.animate.bind(this)
 
-        /** 
-         * @type {Map<string, HTMLElement>} 
-         * Map of part name to its label DOM element (floating above part)
-         */
-        this.partLabels = new Map()
+    this.canvas.addEventListener('pointerdown', this.boundPointerDown)
+    this.canvas.addEventListener('pointermove', this.boundPointerMove)
+    this.canvas.addEventListener('pointerup', this.boundPointerUp)
+    this.canvas.addEventListener('pointerleave', this.boundPointerLeave)
+    window.addEventListener('keydown', this.boundKeyDown)
 
-        /** @type {THREE.Raycaster} Used to detect 3D object clicks */
-        this.raycaster = new THREE.Raycaster()
+    this.controls.addEventListener('start', () => {
+      this.isInteracting = true
+      this.syncAutoRotate()
+    })
+    this.controls.addEventListener('end', () => {
+      this.isInteracting = false
+      this.syncAutoRotate()
+    })
 
-        /** @type {THREE.Vector2} Normalized mouse coordinates for raycasting */
-        this.mouse = new THREE.Vector2()
+    this.resizeObserver = new ResizeObserver(() => this.resize())
+    this.resizeObserver.observe(this.container)
+    this.resize()
+    this.boundAnimate()
+  }
 
-        /** @type {boolean} User's preference for auto-rotation (global toggle) */
-        this.autoRotateEnabled = true
+  async loadModel(path, config) {
+    this.clearModel()
+    this.systemConfig = config
+    this.scene.background.set(config?.backgroundColor || DEFAULT_BACKGROUND_COLOR)
+    this.applyLightingProfile(config?.lighting)
 
-        // =====================================================================
-        // REUSABLE OBJECTS - Prevents garbage collection pressure in render loop
-        // =====================================================================
-        /** @type {THREE.Box3} Reusable bounding box for label positioning */
-        this._tempBox = new THREE.Box3()
+    const gltf = await new Promise((resolve, reject) => {
+      new GLTFLoader().load(
+        path,
+        resolve,
+        (event) => {
+          const progress = event.total > 0 ? event.loaded / event.total : null
+          this.onLoadProgress(progress)
+        },
+        reject
+      )
+    })
 
-        /** @type {THREE.Vector3} Reusable vector for center calculations */
-        this._tempCenter = new THREE.Vector3()
+    const wrapper = new THREE.Group()
+    wrapper.name = `${config.id}-centered-model`
+    wrapper.add(gltf.scene)
+    this.sourceRoot = gltf.scene
+    this.model = wrapper
+    this.scene.add(wrapper)
 
-        /** @type {THREE.Vector3} Reusable vector for screen projection */
-        this._tempScreenPos = new THREE.Vector3()
+    wrapper.updateMatrixWorld(true)
+    const initialBounds = new THREE.Box3().setFromObject(wrapper)
+    const initialCenter = initialBounds.getCenter(new THREE.Vector3())
+    wrapper.position.sub(initialCenter)
+    wrapper.updateMatrixWorld(true)
 
-        /** @type {HTMLElement|null} Cached reference to viewer container */
-        this._viewerContainer = null
+    const centeredBounds = new THREE.Box3().setFromObject(wrapper)
+    centeredBounds.getSize(this.modelSize)
 
-        // Bind animate method once (avoids creating new function each frame)
-        this._boundAnimate = this.animate.bind(this)
+    const configuredParts = new Map((config.parts || []).map((part) => [part.id, { config: part, meshes: [] }]))
+    const unconfiguredMeshes = []
 
-        // Initialize the 3D scene
-        this.init()
-    }
+    wrapper.traverse((object) => {
+      if (!object.isMesh) return
 
-    /**
-     * Initialize the Three.js scene, camera, renderer, controls, and event handlers.
-     * 
-     * This method sets up:
-     * 1. Scene with dark background
-     * 2. Three-point lighting (ambient + 2 directional lights)
-     * 3. Perspective camera
-     * 4. WebGL renderer with antialiasing and proper color handling
-     * 5. Orbit controls with damping for smooth camera movement
-     * 6. Event handlers for clicks, hover, and window resize
-     * 7. Animation loop for continuous rendering
-     * 
-     * @private
-     */
-    init() {
-        // =====================================================================
-        // SCENE SETUP
-        // =====================================================================
-        // Create the scene - the container for all 3D objects
-        this.scene = new THREE.Scene()
+      // GLTFLoader represents a multi-material node as a parent Group with one
+      // child Mesh per primitive. Extras stay on that parent, so static and
+      // non-selectable roles must inherit through the imported hierarchy.
+      const inheritedKind = object.userData.tnkr_kind ?? this.findAncestorExtra(object, 'tnkr_kind')
+      const inheritedSelectable = object.userData.tnkr_selectable ?? this.findAncestorExtra(object, 'tnkr_selectable')
+      this.applyMaterialTuning(object, config?.materialTuning)
+      if (inheritedKind === 'static_core' || inheritedSelectable === false) return
 
-        // Set background color to match app's dark theme
-        this.scene.background = new THREE.Color(SCENE_BACKGROUND_COLOR)
+      object.frustumCulled = true
+      const part = this.findPartConfig(object.name, config.parts || [])
+      if (!part) {
+        unconfiguredMeshes.push(object.name || object.uuid)
+        return
+      }
 
-        // =====================================================================
-        // LIGHTING SETUP (Three-Point Lighting)
-        // =====================================================================
-        // Ambient light: Provides base illumination, softens shadows
-        const ambientLight = new THREE.AmbientLight(0xffffff, AMBIENT_LIGHT_INTENSITY)
-        this.scene.add(ambientLight)
+      const partRecord = configuredParts.get(part.id)
+      partRecord.meshes.push(object)
+      this.meshToPart.set(object, part.id)
+      this.raycastMeshes.push(object)
+      this.originalPositions.set(object.uuid, object.position.clone())
+      this.originalMaterials.set(object.uuid, object.material)
+    })
 
-        // Main (key) light: Primary light source from front-right-top
-        const dirLight = new THREE.DirectionalLight(0xffffff, MAIN_LIGHT_INTENSITY)
-        dirLight.position.set(5, 10, 7)
-        this.scene.add(dirLight)
+    configuredParts.forEach((record, id) => {
+      if (record.meshes.length > 0) this.parts.set(id, record)
+    })
 
-        // Back (rim) light: Creates edge highlights from behind
-        const backLight = new THREE.DirectionalLight(0xffffff, BACK_LIGHT_INTENSITY)
-        backLight.position.set(-5, 5, -5)
-        this.scene.add(backLight)
+    wrapper.updateMatrixWorld(true)
+    this.parts.forEach((record) => {
+      record.meshes.forEach((mesh) => {
+        const embeddedDetail = this.readInheritedBlenderOffset(mesh, 'tnkr_detail_offset')
+        const embeddedMacro = this.readInheritedBlenderOffset(mesh, 'tnkr_macro_offset')
 
-        // =====================================================================
-        // CAMERA SETUP
-        // =====================================================================
-        // Calculate aspect ratio from canvas dimensions
-        const aspect = this.canvas.clientWidth / this.canvas.clientHeight
-
-        // Create perspective camera with:
-        // - 45° field of view (natural perspective)
-        // - Near plane at 0.1 units (can see objects very close)
-        // - Far plane at 1000 units (can see objects far away)
-        this.camera = new THREE.PerspectiveCamera(CAMERA_FOV, aspect, CAMERA_NEAR, CAMERA_FAR)
-
-        // =====================================================================
-        // RENDERER SETUP
-        // =====================================================================
-        this.renderer = new THREE.WebGLRenderer({
-            canvas: this.canvas,   // Render to our canvas element
-            antialias: true,       // Smooth edges
-            alpha: true            // Support transparency
-        })
-
-        // Set initial size to match canvas
-        this.renderer.setSize(this.canvas.clientWidth, this.canvas.clientHeight)
-
-        // Limit pixel ratio for performance (retina displays can be 2-3x)
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO))
-
-        // Use ACES Filmic tone mapping for cinematic look
-        this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-
-        // Use sRGB color space for correct color display
-        this.renderer.outputColorSpace = THREE.SRGBColorSpace
-
-        // =====================================================================
-        // CONTROLS SETUP
-        // =====================================================================
-        // Orbit controls allow rotating, zooming, and panning the camera
-        this.controls = new OrbitControls(this.camera, this.canvas)
-
-        // Enable damping for smooth camera movement (momentum effect)
-        this.controls.enableDamping = true
-        this.controls.dampingFactor = CONTROLS_DAMPING
-
-        // Enable auto-rotation by default
-        this.controls.autoRotate = true
-        this.controls.autoRotateSpeed = AUTO_ROTATE_SPEED
-
-        // Enable zoom for 3D interaction
-        this.controls.enableZoom = true
-
-        // =====================================================================
-        // HOVER-BASED ZOOM TOGGLE
-        // =====================================================================
-        // Enable zoom when mouse enters canvas (for 3D interaction)
-        this.canvas.addEventListener('mouseenter', () => {
-            this.controls.enableZoom = true
-        })
-
-        // Disable zoom when mouse leaves canvas (allows page scrolling)
-        this.canvas.addEventListener('mouseleave', () => {
-            this.controls.enableZoom = false
-        })
-
-        // =====================================================================
-        // CLICK HANDLER FOR PART SELECTION
-        // =====================================================================
-        // Bind click handler to detect and highlight clicked parts
-        this.canvas.addEventListener('click', this.onCanvasClick.bind(this))
-
-        // =====================================================================
-        // RESIZE HANDLER
-        // =====================================================================
-        // Update camera and renderer when window size changes
-        window.addEventListener('resize', this.onWindowResize.bind(this))
-
-        // =====================================================================
-        // START ANIMATION LOOP
-        // =====================================================================
-        // Cache viewer container reference for label positioning
-        this._viewerContainer = document.getElementById('viewer-container')
-
-        // Begin continuous rendering (uses pre-bound method for performance)
-        this._boundAnimate()
-    }
-
-    /**
-     * Handle click events on the 3D canvas.
-     * 
-     * Uses raycasting to determine which 3D object was clicked,
-     * then toggles its highlight state.
-     * 
-     * @param {MouseEvent} event - The click event
-     * @private
-     */
-    onCanvasClick(event) {
-        // Allow clicking in any mode (assembled or exploded)
-
-        // Calculate normalized device coordinates (-1 to +1)
-        const rect = this.canvas.getBoundingClientRect()
-        this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
-        this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
-
-        // Cast a ray from the camera through the mouse position
-        this.raycaster.setFromCamera(this.mouse, this.camera)
-
-        // Get all mesh objects to test for intersection
-        const meshes = Array.from(this.parts.values())
-        const intersects = this.raycaster.intersectObjects(meshes, false)
-
-        // If we hit something, toggle its highlight
-        if (intersects.length > 0) {
-            const clickedPart = intersects[0].object
-            this.togglePartHighlight(clickedPart)
-        }
-    }
-
-    /**
-     * Toggle the highlight state of a 3D part.
-     * 
-     * If the part is highlighted, unhighlight it.
-     * If the part is not highlighted, highlight it.
-     * Also manages the floating label above the part.
-     * 
-     * @param {THREE.Mesh} part - The 3D mesh to toggle
-     * @private
-     */
-    togglePartHighlight(part) {
-        const partName = part.name
-
-        // Check if part is currently highlighted (from either 3D click or sidebar)
-        const isHighlightedFrom3D = this.highlightedParts.has(partName)
-        const isHighlightedFromSidebar = this.sidebarHighlightedParts?.has(partName)
-
-        if (isHighlightedFrom3D || isHighlightedFromSidebar) {
-            // ===== UNHIGHLIGHT =====
-            // Restore original material
-            if (part.userData.originalMaterial) {
-                part.material = part.userData.originalMaterial
-            }
-
-            // Remove from highlighted tracking
-            this.highlightedParts.delete(partName)
-
-            // Remove floating label
-            this.removePartLabel(partName)
-
-            // Also clear from sidebar tracking if present
-            if (this.sidebarHighlightedParts) {
-                this.sidebarHighlightedParts.delete(partName)
-            }
-
-            // Update sidebar UI to show unhighlighted state
-            this.syncSidebarSelection(partName, false)
+        if (embeddedDetail || embeddedMacro) {
+          this.localDetailOffsets.set(mesh.uuid, this.worldVectorToParentLocal(mesh.parent, embeddedDetail || new THREE.Vector3()))
+          this.localMacroOffsets.set(mesh.uuid, this.worldVectorToParentLocal(mesh.parent, embeddedMacro || new THREE.Vector3()))
         } else {
-            // ===== HIGHLIGHT =====
-            // Apply yellow emissive highlight
-            this.applyHighlight(part)
-
-            // Add to highlighted tracking
-            this.highlightedParts.add(partName)
-
-            // Create floating label above the part
-            this.createPartLabel(partName)
+          const worldOffset = this.getExplodeVector(mesh.name, record.config)
+          this.localDirectOffsets.set(mesh.uuid, this.worldVectorToParentLocal(mesh.parent, worldOffset))
         }
+      })
+    })
+
+    this.fitCamera(false)
+    this.onLoadProgress(1)
+
+    const missingPartIds = (config.parts || [])
+      .filter((part) => !this.parts.has(part.id))
+      .map((part) => part.id)
+
+    return {
+      meshCount: this.raycastMeshes.length,
+      configuredPartCount: this.parts.size,
+      missingPartIds,
+      unconfiguredMeshes: [...new Set(unconfiguredMeshes)]
+    }
+  }
+
+  applyLightingProfile(overrides) {
+    const profile = resolveLightingProfile(overrides)
+    this.renderer.toneMappingExposure = profile.exposure
+    this.scene.environmentIntensity = profile.environmentIntensity
+    this.hemisphereLight.intensity = profile.hemisphereIntensity
+    this.keyLight.intensity = profile.keyIntensity
+    this.rimLight.intensity = profile.rimIntensity
+    this.lightingProfile = profile
+  }
+
+  applyMaterialTuning(mesh, tuning = {}) {
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+
+    materials.filter(Boolean).forEach((material) => {
+      const overrides = tuning[material.name]
+      if (!overrides) return
+
+      if (Number.isFinite(overrides.roughness) && 'roughness' in material) {
+        material.roughness = clamp(overrides.roughness, 0, 1)
+      }
+      if (Number.isFinite(overrides.metalness) && 'metalness' in material) {
+        material.metalness = clamp(overrides.metalness, 0, 1)
+      }
+      if (Array.isArray(overrides.normalScale) && overrides.normalScale.length === 2 && material.normalScale) {
+        const [x, y] = overrides.normalScale
+        if (Number.isFinite(x) && Number.isFinite(y)) material.normalScale.set(x, y)
+      }
+      material.needsUpdate = true
+    })
+  }
+
+  findPartConfig(meshName, parts) {
+    const normalizedMeshName = canonicalName(meshName)
+
+    return parts.find((part) => {
+      if (part.meshNames?.includes(meshName)) return true
+      if (part.meshPrefixes?.some((prefix) => meshName.startsWith(prefix))) return true
+
+      const normalizedPartId = canonicalName(part.id)
+      return normalizedMeshName === normalizedPartId || normalizedMeshName.startsWith(`${normalizedPartId}-`)
+    })
+  }
+
+  findAncestorExtra(object, key) {
+    let current = object.parent
+    while (current && current !== this.model) {
+      if (current.userData?.[key] !== undefined) return current.userData[key]
+      current = current.parent
+    }
+    return null
+  }
+
+  readBlenderOffset(value) {
+    if (!Array.isArray(value) || value.length !== 3 || value.some((entry) => !Number.isFinite(entry))) return null
+    return new THREE.Vector3(value[0], value[2], -value[1])
+  }
+
+  readInheritedBlenderOffset(object, key) {
+    return this.readBlenderOffset(
+      object.userData?.[key] ?? this.findAncestorExtra(object, key)
+    )
+  }
+
+  getExplodeVector(meshName, part) {
+    const exact = this.systemConfig?.expandConfig?.[meshName]
+    const vector = exact || part.explode || { x: 0, y: 0, z: 0 }
+    return new THREE.Vector3(vector.x || 0, vector.y || 0, vector.z || 0)
+  }
+
+  worldVectorToParentLocal(parent, worldVector) {
+    if (!parent || worldVector.lengthSq() === 0) return worldVector.clone()
+    parent.updateWorldMatrix(true, false)
+    const origin = parent.worldToLocal(new THREE.Vector3(0, 0, 0))
+    const endpoint = parent.worldToLocal(worldVector.clone())
+    return endpoint.sub(origin)
+  }
+
+  setExplosionAmount(percent, { animate = false } = {}) {
+    const nextValue = clamp(Number(percent) || 0, 0, 100)
+    this.explosionTween?.kill()
+    this.explosionTween = null
+
+    if (!animate) {
+      this.explosion.value = nextValue
+      this.applyExplosion()
+      this.onExplosionChange(nextValue)
+      return
     }
 
-    /**
-     * Synchronize sidebar UI when parts are toggled via 3D click.
-     * 
-     * Finds any sidebar list items that contain the given part ID
-     * and updates their selection state based on whether any parts
-     * in that group are still highlighted.
-     * 
-     * @param {string} partId - The ID of the part that was toggled
-     * @param {boolean} isSelected - Whether the part is now selected (unused, determined dynamically)
-     * @private
-     */
-    syncSidebarSelection(partId, isSelected) {
-        // Find all sidebar items that might contain this part
-        document.querySelectorAll('.part-item').forEach(el => {
-            try {
-                const ids = JSON.parse(el.dataset.partIds || '[]')
-                if (ids.includes(partId)) {
-                    // Check if any parts in this group are still highlighted
-                    const anyStillHighlighted = ids.some(id =>
-                        this.highlightedParts.has(id) || this.sidebarHighlightedParts?.has(id)
-                    )
-                    if (!anyStillHighlighted) {
-                        el.classList.remove('selected')
-                    }
-                }
-            } catch (e) { /* Ignore parse errors */ }
-        })
-    }
-
-    /**
-     * Apply yellow highlight material to a part.
-     * 
-     * Creates a clone of the original material with yellow emissive glow
-     * and applies it to the part. Stores the original material for later
-     * restoration during unhighlight.
-     * 
-     * @param {THREE.Mesh} part - The mesh to highlight
-     * @private
-     */
-    applyHighlight(part) {
-        // Store original material if not already stored
-        if (!part.userData.originalMaterial) {
-            part.userData.originalMaterial = part.material.clone()
+    this.explosionTween = gsap.to(this.explosion, {
+      value: nextValue,
+      duration: Math.max(0.25, Math.abs(nextValue - this.explosion.value) / 100 * 0.85),
+      ease: 'power2.inOut',
+      overwrite: true,
+      onUpdate: () => {
+        this.applyExplosion()
+        this.onExplosionChange(this.explosion.value)
+      },
+      onComplete: () => {
+        this.explosion.value = nextValue
+        this.applyExplosion()
+        this.onExplosionChange(nextValue)
+        if (nextValue === 0 || nextValue === 100) {
+          this.fitCamera(true, { preserveDirection: true })
         }
+        this.explosionTween = null
+      }
+    })
+  }
 
-        // Create highlighted version of the material
-        const highlightMat = part.userData.originalMaterial.clone()
-        highlightMat.emissive = new THREE.Color(HIGHLIGHT_COLOR)
-        highlightMat.emissiveIntensity = HIGHLIGHT_INTENSITY
+  applyExplosion() {
+    const factor = this.explosion.value / 100
+    const macroFactor = THREE.MathUtils.smoothstep(factor, 0, 0.65)
+    const detailFactor = THREE.MathUtils.smoothstep(factor, 0.35, 1)
 
-        // Apply the highlight material
-        part.material = highlightMat
+    this.parts.forEach((record) => {
+      record.meshes.forEach((mesh) => {
+        const original = this.originalPositions.get(mesh.uuid)
+        if (!original) return
+
+        mesh.position.copy(original)
+        const directOffset = this.localDirectOffsets.get(mesh.uuid)
+        const macroOffset = this.localMacroOffsets.get(mesh.uuid)
+        const detailOffset = this.localDetailOffsets.get(mesh.uuid)
+        if (directOffset) mesh.position.addScaledVector(directOffset, factor)
+        if (macroOffset) mesh.position.addScaledVector(macroOffset, macroFactor)
+        if (detailOffset) mesh.position.addScaledVector(detailOffset, detailFactor)
+      })
+    })
+
+    // Dark internal structures need a little more diffuse separation only once
+    // they leave the bright assembled shell. Keep the base scene untouched and
+    // blend in a per-system fill boost with the actual explosion amount.
+    this.hemisphereLight.intensity = this.lightingProfile.hemisphereIntensity +
+      this.lightingProfile.explodedHemisphereBoost * factor
+
+    this.model?.updateMatrixWorld(true)
+  }
+
+  toggleSelection(partId) {
+    this.setSelectedPart(this.selectedPartId === partId ? null : partId)
+  }
+
+  setSelectedPart(partId) {
+    const nextId = partId && this.parts.has(partId) ? partId : null
+    if (nextId === this.selectedPartId) return
+
+    const previousId = this.selectedPartId
+    this.selectedPartId = nextId
+    if (previousId) this.refreshPartMaterials(previousId)
+    if (nextId) this.refreshPartMaterials(nextId)
+    this.syncLabel()
+    this.syncAutoRotate()
+    this.onSelectionChange(nextId, nextId ? this.parts.get(nextId)?.config : null)
+  }
+
+  clearSelection() {
+    this.setSelectedPart(null)
+  }
+
+  setHoveredPart(partId) {
+    const nextId = partId && this.parts.has(partId) ? partId : null
+    if (nextId === this.hoveredPartId) return
+
+    const previousId = this.hoveredPartId
+    this.hoveredPartId = nextId
+    if (previousId) this.refreshPartMaterials(previousId)
+    if (nextId) this.refreshPartMaterials(nextId)
+    this.canvas.classList.toggle('is-part-hovered', Boolean(nextId))
+    this.onHoverChange(nextId, nextId ? this.parts.get(nextId)?.config : null)
+  }
+
+  refreshPartMaterials(partId) {
+    const record = this.parts.get(partId)
+    if (!record) return
+
+    let state = 'default'
+    if (this.selectedPartId === partId) state = 'selected'
+    else if (this.hoveredPartId === partId) state = 'hover'
+
+    record.meshes.forEach((mesh) => {
+      mesh.material = state === 'default'
+        ? this.originalMaterials.get(mesh.uuid)
+        : this.getMaterialVariant(mesh, state)
+    })
+  }
+
+  getMaterialVariant(mesh, state) {
+    const key = `${mesh.uuid}:${state}`
+    if (this.materialVariants.has(key)) return this.materialVariants.get(key)
+
+    const source = this.originalMaterials.get(mesh.uuid)
+    const materials = Array.isArray(source) ? source : [source]
+    const variants = materials.map((material) => {
+      const clone = material.clone()
+      const tint = state === 'selected' ? SELECTED_COLOR : HOVER_COLOR
+      const intensity = state === 'selected' ? 0.34 : 0.12
+
+      if (clone.emissive?.isColor) {
+        clone.emissive.copy(tint)
+        clone.emissiveIntensity = intensity
+      }
+
+      if (clone.color?.isColor) clone.color.lerp(tint, state === 'selected' ? 0.22 : 0.07)
+
+      return clone
+    })
+
+    const value = Array.isArray(source) ? variants : variants[0]
+    this.materialVariants.set(key, value)
+    return value
+  }
+
+  setLabelsEnabled(enabled) {
+    this.labelsEnabled = Boolean(enabled)
+    this.syncLabel()
+  }
+
+  syncLabel() {
+    if (!this.labelsEnabled || !this.selectedPartId) {
+      this.labelElement?.remove()
+      this.labelElement = null
+      return
     }
 
-    // NOTE: Duplicate unhighlightPart method was removed during refactoring.
-    // The primary implementation is below (around line 646).
+    if (!this.labelElement) {
+      this.labelElement = document.createElement('div')
+      this.labelElement.className = 'model-label'
+      this.labelElement.setAttribute('aria-hidden', 'true')
+      this.container.appendChild(this.labelElement)
+    }
 
+    this.labelElement.textContent = this.parts.get(this.selectedPartId)?.config.name || this.selectedPartId
+  }
 
-    /**
-     * Create a floating label above a highlighted part.
-     * 
-     * The label displays the part's human-readable name and follows
-     * the part as the camera moves. The label is positioned in 2D
-     * screen space but updated each frame to track the 3D object.
-     * 
-     * @param {string} partName - The internal name/ID of the part
-     * @private
-     */
-    createPartLabel(partName) {
-        // Find display name from system config (e.g., "Table_Leg_1" -> "Leg 1")
-        let displayName = partName
-        if (this.systemConfig?.parts) {
-            const partDef = this.systemConfig.parts.find(p => p.id === partName)
-            if (partDef) displayName = partDef.name
+  updateLabelPosition() {
+    if (!this.labelElement || !this.selectedPartId) return
+    const record = this.parts.get(this.selectedPartId)
+    if (!record?.meshes.length) return
+
+    this.tempBox.makeEmpty()
+    record.meshes.forEach((mesh) => this.tempBox.expandByObject(mesh))
+    this.tempBox.getCenter(this.tempCenter)
+    this.tempScreen.copy(this.tempCenter).project(this.camera)
+
+    const width = this.container.clientWidth
+    const height = this.container.clientHeight
+    const x = (this.tempScreen.x * 0.5 + 0.5) * width
+    const y = (-this.tempScreen.y * 0.5 + 0.5) * height
+    const visible = this.tempScreen.z > -1 && this.tempScreen.z < 1 && x >= 0 && x <= width && y >= 0 && y <= height
+
+    this.labelElement.hidden = !visible
+    if (visible) {
+      this.labelElement.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -130%)`
+    }
+  }
+
+  setAutoRotate(enabled) {
+    this.autoRotateEnabled = Boolean(enabled)
+    this.syncAutoRotate()
+  }
+
+  syncAutoRotate() {
+    this.controls.autoRotate = this.autoRotateEnabled && !this.selectedPartId && !this.isInteracting
+  }
+
+  fitCamera(animate = true, { preserveDirection = false } = {}) {
+    if (!this.model) return
+    gsap.killTweensOf(this.camera.position)
+    gsap.killTweensOf(this.controls.target)
+    const bounds = new THREE.Box3().setFromObject(this.model)
+    if (bounds.isEmpty()) return
+
+    const sphere = bounds.getBoundingSphere(new THREE.Sphere())
+    const center = bounds.getCenter(new THREE.Vector3())
+    const verticalFov = THREE.MathUtils.degToRad(this.camera.fov)
+    const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * this.camera.aspect)
+    const configured = this.systemConfig?.viewDirection || { x: 1, y: 0.5, z: 1 }
+    const currentDirection = this.camera.position.clone().sub(this.controls.target)
+    const direction = preserveDirection && currentDirection.lengthSq() > 0
+      ? currentDirection.normalize()
+      : new THREE.Vector3(configured.x, configured.y, configured.z).normalize()
+    const forward = direction.clone().negate()
+    const referenceUp = Math.abs(forward.dot(this.camera.up)) > 0.98
+      ? new THREE.Vector3(0, 0, 1)
+      : this.camera.up.clone()
+    const right = new THREE.Vector3().crossVectors(forward, referenceUp).normalize()
+    const fittedUp = new THREE.Vector3().crossVectors(right, forward).normalize()
+    const tanHalfHorizontal = Math.tan(horizontalFov / 2)
+    const tanHalfVertical = Math.tan(verticalFov / 2)
+    let distance = 0.1
+
+    for (const x of [bounds.min.x, bounds.max.x]) {
+      for (const y of [bounds.min.y, bounds.max.y]) {
+        for (const z of [bounds.min.z, bounds.max.z]) {
+          const delta = new THREE.Vector3(x, y, z).sub(center)
+          const towardCamera = delta.dot(direction)
+          const horizontalDistance = Math.abs(delta.dot(right)) / tanHalfHorizontal
+          const verticalDistance = Math.abs(delta.dot(fittedUp)) / tanHalfVertical
+          distance = Math.max(
+            distance,
+            towardCamera + horizontalDistance * CAMERA_FIT_PADDING,
+            towardCamera + verticalDistance * CAMERA_FIT_PADDING
+          )
         }
-
-        // Create label DOM element
-        const label = document.createElement('div')
-        label.className = 'part-label'
-        label.textContent = displayName
-
-        // Add to the viewer container (positioned absolutely)
-        // Uses cached reference for performance
-        if (this._viewerContainer) {
-            this._viewerContainer.appendChild(label)
-        }
-
-        // Store reference for updating position and cleanup
-        this.partLabels.set(partName, label)
+      }
     }
 
-    /**
-     * Remove a floating label from a part.
-     * 
-     * @param {string} partName - The name of the part whose label to remove
-     * @private
-     */
-    removePartLabel(partName) {
-        const label = this.partLabels.get(partName)
-        if (label) {
-            label.remove()                      // Remove from DOM
-            this.partLabels.delete(partName)    // Remove from tracking map
-        }
+    const targetPosition = center.clone().add(direction.clone().multiplyScalar(distance))
+
+    this.controls.minDistance = Math.max(sphere.radius * 0.25, 0.1)
+    this.controls.maxDistance = Math.max(sphere.radius * 7, 10)
+    this.camera.near = Math.max(distance / 500, 0.01)
+    this.camera.far = Math.max(distance * 20, 100)
+    this.camera.updateProjectionMatrix()
+
+    if (!animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.camera.position.copy(targetPosition)
+      this.controls.target.copy(center)
+      this.controls.update()
+      return
     }
 
-    /**
-     * Update the screen positions of all floating labels.
-     * 
-     * Called every frame to make labels follow their 3D parts
-     * as the camera rotates/zooms. Projects 3D coordinates to
-     * 2D screen coordinates.
-     * 
-     * @private
-     */
-    updateLabels() {
-        // Cache canvas dimensions for the loop (avoid repeated property access)
-        const canvasWidth = this.canvas.clientWidth
-        const canvasHeight = this.canvas.clientHeight
+    gsap.to(this.camera.position, {
+      x: targetPosition.x,
+      y: targetPosition.y,
+      z: targetPosition.z,
+      duration: 0.7,
+      ease: 'power2.out'
+    })
+    gsap.to(this.controls.target, {
+      x: center.x,
+      y: center.y,
+      z: center.z,
+      duration: 0.7,
+      ease: 'power2.out',
+      onUpdate: () => this.controls.update()
+    })
+  }
 
-        this.partLabels.forEach((label, partName) => {
-            const part = this.parts.get(partName)
-            if (!part) return
+  handlePointerDown(event) {
+    this.pointerStart = { x: event.clientX, y: event.clientY }
+  }
 
-            // Reuse temp objects to avoid GC pressure (called every frame)
-            this._tempBox.setFromObject(part)
-            this._tempBox.getCenter(this._tempCenter)
+  handlePointerMove(event) {
+    if (event.buttons !== 0) return
+    this.setHoveredPart(this.getPartAtPointer(event))
+  }
 
-            // Project 3D position to normalized device coordinates
-            this._tempScreenPos.copy(this._tempCenter).project(this.camera)
+  handlePointerUp(event) {
+    if (!this.pointerStart) return
+    const distance = Math.hypot(event.clientX - this.pointerStart.x, event.clientY - this.pointerStart.y)
+    this.pointerStart = null
+    if (distance > POINTER_CLICK_TOLERANCE) return
 
-            // Convert NDC (-1 to 1) to CSS pixels
-            const x = (this._tempScreenPos.x * 0.5 + 0.5) * canvasWidth
-            const y = (-this._tempScreenPos.y * 0.5 + 0.5) * canvasHeight
+    const partId = this.getPartAtPointer(event)
+    if (partId) this.toggleSelection(partId)
+    else this.clearSelection()
+  }
 
-            // Hide label if part is behind camera
-            if (this._tempScreenPos.z > 1) {
-                label.style.display = 'none'
-            } else {
-                label.style.display = 'block'
-                label.style.left = x + 'px'
-                label.style.top = y + 'px'
-            }
-        })
+  handlePointerLeave() {
+    this.pointerStart = null
+    this.setHoveredPart(null)
+  }
+
+  handleKeyDown(event) {
+    if (event.key === 'Escape') {
+      this.clearSelection()
+      this.setHoveredPart(null)
     }
+  }
 
-    /**
-     * Clear all highlighted parts and their labels.
-     * 
-     * Used when collapsing the model to clean up all highlights.
-     * 
-     * @private
-     */
-    clearAllHighlights() {
-        this.highlightedParts.forEach(partName => {
-            const part = this.parts.get(partName)
-            if (part) this.unhighlightPart(part)
-            this.removePartLabel(partName)
-        })
-        this.highlightedParts.clear()
+  getPartAtPointer(event) {
+    if (!this.raycastMeshes.length) return null
+    const rect = this.canvas.getBoundingClientRect()
+    this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
+    this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
+    this.raycaster.setFromCamera(this.pointer, this.camera)
+    const hit = this.raycaster.intersectObjects(this.raycastMeshes, false)[0]
+    return hit ? this.meshToPart.get(hit.object) || null : null
+  }
+
+  resize() {
+    const width = Math.max(this.container.clientWidth, 1)
+    const height = Math.max(this.container.clientHeight, 1)
+    const previousAspect = this.camera.aspect
+    this.camera.aspect = width / height
+    this.camera.updateProjectionMatrix()
+    this.renderer.setSize(width, height, false)
+    if (this.model && Math.abs(previousAspect - this.camera.aspect) > 0.01) {
+      this.fitCamera(false, { preserveDirection: true })
     }
+  }
 
-    /**
-     * Load a GLTF/GLB 3D model.
-     * 
-     * This is the main method for loading system models. It:
-     * 1. Loads the model file from the given path
-     * 2. Centers the model in the scene
-     * 3. Positions the camera to frame the model nicely
-     * 4. Extracts individual parts for interaction
-     * 5. Stores original positions for explode/collapse animations
-     * 
-     * @param {string} path - Path to the .glb or .gltf file
-     * @param {Object} config - System configuration with parts, expandConfig, etc.
-     * @returns {Promise<void>} Resolves when model is loaded
-     */
-    loadModel(path, config) {
-        return new Promise((resolve, reject) => {
-            const loader = new GLTFLoader()
+  animate() {
+    this.animationFrame = requestAnimationFrame(this.boundAnimate)
+    this.controls.update()
+    this.updateLabelPosition()
+    this.renderer.render(this.scene, this.camera)
+  }
 
-            loader.load(path, (gltf) => {
-                // ===== CLEANUP PREVIOUS MODEL =====
-                if (this.model) this.scene.remove(this.model)
+  clearModel() {
+    this.explosionTween?.kill()
+    this.labelElement?.remove()
+    this.labelElement = null
+    this.selectedPartId = null
+    this.hoveredPartId = null
+    this.parts.clear()
+    this.raycastMeshes = []
+    this.originalPositions.clear()
+    this.originalMaterials.clear()
+    this.localDirectOffsets.clear()
+    this.localMacroOffsets.clear()
+    this.localDetailOffsets.clear()
+    this.materialVariants.forEach((value) => {
+      const materials = Array.isArray(value) ? value : [value]
+      materials.forEach((material) => material.dispose())
+    })
+    this.materialVariants.clear()
 
-                // ===== STORE MODEL AND CONFIG =====
-                this.model = gltf.scene
-                this.systemConfig = config // Store for expand offsets and part names
-
-                // ===== CENTER MODEL =====
-                // Calculate bounding box to find model's center and size
-                const box = new THREE.Box3().setFromObject(this.model)
-                const center = box.getCenter(new THREE.Vector3())
-                const size = box.getSize(new THREE.Vector3())
-
-                // Move model so its center is at (0, 0, 0)
-                this.model.position.x += (this.model.position.x - center.x)
-                this.model.position.y += (this.model.position.y - center.y)
-                this.model.position.z += (this.model.position.z - center.z)
-
-                // Add model to scene
-                this.scene.add(this.model)
-
-                // ===== POSITION CAMERA =====
-                // Calculate distance needed to fit model in view
-                const maxDim = Math.max(size.x, size.y, size.z)
-                const fov = this.camera.fov * (Math.PI / 180)
-                let cameraDistance = Math.abs(maxDim / Math.sin(fov / 2))
-                cameraDistance *= CAMERA_ZOOM_FACTOR
-
-                // Position camera at an angle for better perspective
-                this.camera.position.set(cameraDistance, cameraDistance * 0.7, cameraDistance)
-                this.camera.lookAt(0, 0, 0)
-                this.controls.target.set(0, 0, 0)
-                this.controls.update()
-
-                // Debug logging
-                console.log('Model size:', size)
-                console.log('Camera position:', this.camera.position)
-
-                // ===== EXTRACT PARTS =====
-                // Traverse the model tree and collect all mesh objects
-                this.model.traverse((child) => {
-                    if (child.isMesh) {
-                        // Store mesh by name for later lookup
-                        this.parts.set(child.name, child)
-
-                        // Store original position for collapse animation
-                        this.originalPositions.set(child.name, child.position.clone())
-
-                        // Optional: Enable shadows
-                        // child.castShadow = true
-                        // child.receiveShadow = true
-                    }
-                })
-
-                resolve()
-            }, undefined, reject) // undefined = no progress callback
-        })
+    if (this.model) {
+      this.scene.remove(this.model)
+      this.model = null
+      this.sourceRoot = null
     }
+  }
 
-    /**
-     * Highlight parts from sidebar selection.
-     * 
-     * Called when user clicks a part in the sidebar list.
-     * Supports multiple parts at once (for grouped parts like "Legs").
-     * Also pauses auto-rotation while interacting.
-     * 
-     * @param {string|string[]} partIds - Single part ID or array of part IDs
-     */
-    highlightPart(partIds) {
-        // Convert single ID to array for consistent handling
-        const ids = Array.isArray(partIds) ? partIds : [partIds]
-
-        ids.forEach(partId => {
-            const part = this.parts.get(partId)
-            if (part && part.material) {
-                // Store original material if not already stored
-                if (!part.userData.originalMaterial) {
-                    part.userData.originalMaterial = part.material.clone()
-                }
-
-                // Create yellow highlight material
-                const highlightMat = part.userData.originalMaterial.clone()
-                highlightMat.emissive = new THREE.Color(HIGHLIGHT_COLOR)
-                highlightMat.emissiveIntensity = HIGHLIGHT_INTENSITY
-
-                part.material = highlightMat
-
-                // Track in sidebar highlighted set
-                if (!this.sidebarHighlightedParts) {
-                    this.sidebarHighlightedParts = new Set()
-                }
-                this.sidebarHighlightedParts.add(partId)
-
-                // Create floating label for this part
-                this.createPartLabel(partId)
-            }
-        })
-
-        // Pause auto rotation when interacting with parts
-        this.controls.autoRotate = false
-    }
-
-    /**
-     * Unhighlight parts from sidebar selection.
-     * 
-     * Restores original material and removes floating labels.
-     * Resumes auto-rotation if no parts are highlighted anywhere.
-     * 
-     * @param {string|string[]} partIds - Single part ID or array of part IDs
-     */
-    unhighlightPart(partIds) {
-        const ids = Array.isArray(partIds) ? partIds : [partIds]
-
-        ids.forEach(partId => {
-            const part = this.parts.get(partId)
-            if (part && part.userData.originalMaterial) {
-                // Restore original material
-                part.material = part.userData.originalMaterial
-            }
-
-            // Clear from sidebar tracking
-            if (this.sidebarHighlightedParts) {
-                this.sidebarHighlightedParts.delete(partId)
-            }
-
-            // Also clear from 3D click tracking
-            this.highlightedParts.delete(partId)
-
-            // Remove floating label
-            this.removePartLabel(partId)
-        })
-
-        // Resume rotation if no parts are highlighted anywhere
-        const noSidebarHighlights = !this.sidebarHighlightedParts || this.sidebarHighlightedParts.size === 0
-        const no3DHighlights = this.highlightedParts.size === 0
-        if (noSidebarHighlights && no3DHighlights) {
-            this.controls.autoRotate = this.autoRotateEnabled
-        }
-    }
-
-    /**
-     * Clear all sidebar-initiated highlights.
-     * 
-     * @private
-     */
-    clearHighlight() {
-        if (this.sidebarHighlightedParts) {
-            this.sidebarHighlightedParts.forEach(partId => {
-                const part = this.parts.get(partId)
-                if (part && part.userData.originalMaterial) {
-                    part.material = part.userData.originalMaterial
-                }
-            })
-            this.sidebarHighlightedParts.clear()
-        }
-        this.selectedPart = null
-        this.controls.autoRotate = this.autoRotateEnabled
-    }
-
-    /**
-     * Set the explosion amount for the model.
-     * 
-     * This is used by the slider to smoothly transition between
-     * assembled (0) and fully exploded (100) states.
-     * 
-     * @param {number} percent - Explosion percentage (0 = assembled, 100 = fully exploded)
-     */
-    setExplosionAmount(percent) {
-        // Skip if no expand config defined
-        if (!this.systemConfig?.expandConfig) return
-
-        // Convert percentage to factor (0 to 1)
-        const factor = percent / 100
-
-        // Update expanded state flag
-        this.isExpanded = percent > 0
-
-        // Auto-rotation respects user's toggle preference at all positions
-        this.controls.autoRotate = this.autoRotateEnabled
-
-        // Move each part based on its configured offset scaled by factor
-        this.parts.forEach((part, name) => {
-            const offset = this.systemConfig.expandConfig[name]
-            const originalPos = this.originalPositions.get(name)
-
-            if (offset && originalPos) {
-                // Calculate interpolated position
-                const targetX = originalPos.x + (offset.x || 0) * factor
-                const targetY = originalPos.y + (offset.y || 0) * factor
-                const targetZ = originalPos.z + (offset.z || 0) * factor
-
-                // Set position directly (no animation for slider)
-                part.position.set(targetX, targetY, targetZ)
-            }
-        })
-
-        // Clear highlights when returning to assembled state
-        if (percent === 0) {
-            this.clearAllHighlights()
-        }
-    }
-
-    /**
-     * Animate the model to fully exploded view.
-     * 
-     * Uses GSAP for smooth animations. Each part moves to its
-     * exploded position based on the expandConfig in the system config.
-     */
-    expand() {
-        // Skip if no expand config defined
-        if (!this.systemConfig?.expandConfig) return
-
-        this.isExpanded = true
-
-        // Animate each part to its exploded position
-        this.parts.forEach((part, name) => {
-            const offset = this.systemConfig.expandConfig[name]
-            const originalPos = this.originalPositions.get(name)
-
-            if (offset && originalPos) {
-                // Calculate final position
-                const targetPos = originalPos.clone()
-                if (offset.x) targetPos.x += offset.x
-                if (offset.y) targetPos.y += offset.y
-                if (offset.z) targetPos.z += offset.z
-
-                // Animate with GSAP
-                gsap.to(part.position, {
-                    x: targetPos.x,
-                    y: targetPos.y,
-                    z: targetPos.z,
-                    duration: ANIMATION_DURATION,
-                    ease: 'power2.out'
-                })
-            }
-        })
-    }
-
-    /**
-     * Animate the model to assembled (collapsed) view.
-     * 
-     * Uses GSAP to smoothly move all parts back to their original positions.
-     * Also clears all highlights and labels.
-     */
-    collapse() {
-        if (!this.isExpanded) return
-
-        this.isExpanded = false
-        this.controls.autoRotate = this.autoRotateEnabled
-
-        // Clear all highlights when collapsing
-        this.clearAllHighlights()
-
-        // Animate each part back to original position
-        this.parts.forEach((part, name) => {
-            const originalPos = this.originalPositions.get(name)
-            if (originalPos) {
-                gsap.to(part.position, {
-                    x: originalPos.x,
-                    y: originalPos.y,
-                    z: originalPos.z,
-                    duration: ANIMATION_DURATION,
-                    ease: 'power2.inOut'
-                })
-            }
-        })
-    }
-
-    /**
-     * Set the auto-rotation preference.
-     * 
-     * Called when user toggles the auto-rotation switch.
-     * 
-     * @param {boolean} enabled - Whether auto-rotation should be enabled
-     */
-    setAutoRotate(enabled) {
-        this.autoRotateEnabled = enabled
-        this.controls.autoRotate = enabled
-    }
-
-    /**
-     * Handle window resize events.
-     * 
-     * Updates camera aspect ratio and renderer size to match
-     * the new container dimensions.
-     * 
-     * @private
-     */
-    onWindowResize() {
-        // Get container dimensions (parent of the canvas)
-        const container = this.canvas.parentElement
-        const width = container.clientWidth
-        const height = container.clientHeight
-
-        // Update camera aspect ratio
-        this.camera.aspect = width / height
-        this.camera.updateProjectionMatrix()
-
-        // Update renderer size
-        this.renderer.setSize(width, height)
-    }
-
-    /**
-     * Main animation loop.
-     * 
-     * Called every frame (~60fps) to:
-     * 1. Update orbit controls (applies damping and auto-rotation)
-     * 2. Update floating label positions
-     * 3. Render the scene
-     * 
-     * @private
-     */
-    animate() {
-        // Schedule next frame (uses pre-bound method - no allocation per frame)
-        requestAnimationFrame(this._boundAnimate)
-
-        // Update controls (applies damping, auto-rotate, etc.)
-        this.controls.update()
-
-        // Update floating label positions to follow 3D parts
-        this.updateLabels()
-
-        // Render the scene from the camera's perspective
-        this.renderer.render(this.scene, this.camera)
-    }
+  destroy() {
+    cancelAnimationFrame(this.animationFrame)
+    this.resizeObserver.disconnect()
+    this.explosionTween?.kill()
+    gsap.killTweensOf(this.camera.position)
+    gsap.killTweensOf(this.controls.target)
+    this.canvas.removeEventListener('pointerdown', this.boundPointerDown)
+    this.canvas.removeEventListener('pointermove', this.boundPointerMove)
+    this.canvas.removeEventListener('pointerup', this.boundPointerUp)
+    this.canvas.removeEventListener('pointerleave', this.boundPointerLeave)
+    window.removeEventListener('keydown', this.boundKeyDown)
+    this.clearModel()
+    this.controls.dispose()
+    this.renderer.dispose()
+  }
 }

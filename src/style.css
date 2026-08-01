@@ -1,342 +1,268 @@
-/**
- * ================================================================================
- * TNKR - Interactive 3D Component Explorer
- * ================================================================================
- * FILE: src/style.css
- * PURPOSE: Landing page styles
- * 
- * DESCRIPTION:
- * This stylesheet defines the visual appearance of the TNKR landing page
- * (index.html). It implements a modern, dark-themed design with interactive
- * system selection cards that feature smooth animations and hover effects.
- * 
- * DESIGN PHILOSOPHY:
- * - Dark theme (#000000 background) for a modern, professional look
- * - Minimal color palette (white, gray, black) with accent on interaction
- * - Smooth transitions for all interactive elements
- * - Card-based layout for system selection
- * - Responsive grid that adapts to mobile devices
- * 
- * KEY COMPONENTS:
- * - CSS Variables (custom properties) for consistent theming
- * - Header with gradient text effect
- * - System selection card grid with hover animations
- * - Icon containers with scale effects
- * - Entrance animation for cards (fadeInDown)
- * 
- * ANIMATIONS:
- * - Cards fade in and slide up on page load (controlled by main.js + GSAP)
- * - Cards lift up on hover with shadow effect
- * - Icon containers scale up on card hover
- * - Header fades in from above on load (CSS keyframe)
- * 
- * DEPENDENCIES:
- * - Google Fonts: Inter (loaded in index.html)
- * - main.js handles additional JavaScript-based animations
- * 
- * AUTHOR: TNKR Development Team
- * ================================================================================
- */
-
-/* ==========================================================================
-   CSS CUSTOM PROPERTIES (VARIABLES)
-   ========================================================================== 
-   
-   These variables define the core design tokens for the landing page.
-   Using CSS custom properties allows easy theming and consistent values.
-*/
 :root {
-  /* Background color - pure black for modern dark theme */
-  --bg-color: #000000;
-
-  /* Card background - slightly lighter than pure black */
-  --card-bg: #0a0a0a;
-
-  /* Primary text color - white for high contrast */
-  --text-primary: #ffffff;
-
-  /* Secondary text color - medium gray for less important text */
-  --text-secondary: #888888;
-
-  /* Default border color - subtle dark gray */
-  --border-color: #222222;
-
-  /* Hover state border color - white for clear feedback */
-  --hover-border: #ffffff;
-
-  /* Primary font family - Inter for modern, clean typography */
-  --font-main: 'Inter', sans-serif;
-
-  /* Standard transition speed for hover effects */
-  --transition-speed: 0.3s;
+  color-scheme: dark;
+  --ink: #12110f;
+  --panel: #181714;
+  --line: #37332d;
+  --paper: #f0e9dc;
+  --muted: #9e978a;
+  --faint: #706a60;
+  --accent: #d8783f;
+  font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
 }
 
-/* ==========================================================================
-   RESET & BASE STYLES
-   ========================================================================== 
-   
-   Basic reset and body styling for consistent rendering across browsers.
-*/
-
-/* Box-sizing reset - makes padding/border included in element width */
 * {
   box-sizing: border-box;
-  margin: 0;
-  padding: 0;
 }
 
-/* Body - centers content both horizontally and vertically */
+html,
 body {
-  background-color: var(--bg-color);
-  color: var(--text-primary);
-  font-family: var(--font-main);
+  margin: 0;
+  min-width: 320px;
+  min-height: 100%;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+body {
   min-height: 100vh;
-  /* Full viewport height */
-  display: flex;
-  justify-content: center;
-  /* Center horizontally */
-  align-items: center;
-  /* Center vertically */
-  overflow-x: hidden;
-  /* Prevent horizontal scroll */
-  -webkit-font-smoothing: antialiased;
-  /* Smooth font rendering on Mac */
+  min-height: 100svh;
 }
 
-/* ==========================================================================
-   APP CONTAINER
-   ========================================================================== 
-   
-   Main container that holds the header and card grid.
-   Constrained to max-width for readability on large screens.
-*/
-#app {
-  width: 100%;
-  max-width: 1200px;
-  /* Maximum width for content */
-  padding: 2rem;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4rem;
-  /* Spacing between header and cards */
+a:focus-visible {
+  outline: 2px solid #f3b078;
+  outline-offset: 3px;
 }
 
-/* ==========================================================================
-   HEADER SECTION
-   ========================================================================== 
-   
-   Brand title and subtitle at the top of the page.
-*/
-
-/* Header container with entrance animation */
-.landing-header {
-  text-align: center;
-  /* Entrance animation - fades in from above */
-  animation: fadeInDown 0.8s ease-out forwards;
-}
-
-/* Brand title - large gradient text "TNKR" */
-.brand-title {
-  font-size: 5rem;
-  font-weight: 800;
-  /* Extra bold */
-  letter-spacing: -0.02em;
-  /* Slight negative tracking for tight look */
-  margin-bottom: 1rem;
-
-  /* Gradient text effect - white to gray */
-  background: linear-gradient(180deg, #fff 0%, #aaa 100%);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-/* Subtitle - app description */
-.brand-subtitle {
-  color: var(--text-secondary);
-  font-size: 1.125rem;
-  font-weight: 400;
-  max-width: 600px;
-  /* Limit line length for readability */
+.landing-shell {
+  width: min(100% - 48px, 1240px);
+  min-height: 100vh;
+  min-height: 100svh;
   margin: 0 auto;
-}
-
-/* ==========================================================================
-   SYSTEM SELECTION GRID
-   ========================================================================== 
-   
-   Grid layout for the system selection cards.
-   Uses CSS Grid for responsive layout.
-*/
-.system-selection {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  /* 3 equal columns */
-  gap: 1.5rem;
-  width: 100%;
-  perspective: 1000px;
-  /* For potential 3D card tilt effects */
+  grid-template-rows: auto 1fr auto;
 }
 
-/* ==========================================================================
-   CARD STYLES
-   ========================================================================== 
-   
-   Interactive cards for selecting a system to explore.
-*/
-
-/* Base card styling */
-.card {
-  background-color: var(--card-bg);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  padding: 3rem 2rem;
+.site-header,
+.site-footer {
+  min-height: 72px;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  text-align: center;
-  cursor: pointer;
+  justify-content: space-between;
+  gap: 20px;
+  border-color: var(--line);
+  color: var(--faint);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
 
-  /* Smooth transition for all properties on hover/active */
-  transition: all var(--transition-speed) cubic-bezier(0.25, 0.46, 0.45, 0.94);
+.site-header {
+  border-bottom: 1px solid var(--line);
+}
 
+.site-footer {
+  border-top: 1px solid var(--line);
+}
+
+.wordmark {
+  color: var(--paper);
+  text-decoration: none;
+  font-family: Inter, ui-sans-serif, -apple-system, sans-serif;
+  font-size: 1.18rem;
+  font-weight: 800;
+  letter-spacing: -0.06em;
+}
+
+main {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.85fr) minmax(440px, 1.15fr);
+  align-items: center;
+  gap: clamp(50px, 9vw, 130px);
+  padding-block: clamp(54px, 9vh, 110px);
+}
+
+.eyebrow,
+.system-number,
+.system-type,
+.system-meta {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.eyebrow {
+  margin: 0 0 20px;
+  color: var(--accent);
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
+.hero h1 {
+  margin: 0;
+  max-width: 620px;
+  font-size: clamp(3.2rem, 6.2vw, 6rem);
+  font-weight: 720;
+  line-height: 0.93;
+  letter-spacing: -0.065em;
+}
+
+.hero-copy {
+  max-width: 500px;
+  margin: 28px 0 0;
+  color: var(--muted);
+  font-size: 0.96rem;
+  line-height: 1.7;
+}
+
+.system-list {
+  border-top: 1px solid var(--line);
+}
+
+.system-entry {
   position: relative;
-  overflow: hidden;
-  height: 100%;
-  aspect-ratio: 4/5;
-  /* Maintain consistent card shape */
-  justify-content: center;
+  min-height: 178px;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 22px;
+  padding: 26px 16px 26px 0;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+  transition: background 160ms ease, padding 160ms ease;
+}
 
-  /* Initial state for entrance animation (hidden, offset down) */
-  /* GSAP animates these to visible state */
+.system-entry::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, rgba(216, 120, 63, 0.12), transparent 74%);
   opacity: 0;
-  transform: translateY(50px);
+  transition: opacity 160ms ease;
 }
 
-/* Visible state after animation completes (fallback) */
-.card.visible {
+.system-entry:hover,
+.system-entry:focus-visible {
+  padding-left: 15px;
+}
+
+.system-entry:hover::before,
+.system-entry:focus-visible::before {
   opacity: 1;
-  transform: translateY(0);
 }
 
-/* Hover state - lifts card and adds shadow */
-.card:hover {
-  border-color: var(--hover-border);
-  transform: translateY(-5px);
-  /* Lift up */
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-  /* Floating shadow */
+.system-number {
+  align-self: start;
+  padding-top: 6px;
+  color: var(--accent);
+  font-size: 0.65rem;
 }
 
-/* Active/selected state - for future multi-selection or demo */
-.card.active {
-  border-color: var(--hover-border);
-  box-shadow: 0 0 0 2px var(--hover-border);
-  /* Glow ring */
+.system-copy {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
 }
 
-/* Card content container - ensures proper z-index above glow */
-.card-content {
-  z-index: 2;
+.system-type {
+  color: var(--faint);
+  font-size: 0.6rem;
+}
+
+.system-copy strong {
+  font-size: clamp(1.5rem, 3vw, 2.15rem);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+}
+
+.system-copy > span:last-child {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.system-meta {
+  align-self: stretch;
+  min-width: 120px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 1.5rem;
-  height: 100%;
-  justify-content: center;
+  justify-content: space-between;
+  align-items: flex-end;
+  color: var(--faint);
+  text-align: right;
+  font-size: 0.55rem;
 }
 
-/* ==========================================================================
-   ICON CONTAINER
-   ========================================================================== 
-   
-   Circular container for the system icon (table, laptop, car).
-*/
-.icon-container {
-  background: #1a1a1a;
-  width: 80px;
-  height: 80px;
-  border-radius: 20px;
-  /* Rounded square */
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  margin-bottom: 0.5rem;
-  transition: transform var(--transition-speed) ease;
+.open-label {
+  color: var(--muted);
 }
 
-/* Icon inside container - Phosphor icon */
-.icon-container i {
-  font-size: 3rem;
-  color: var(--text-primary);
+.open-label i {
+  color: var(--accent);
+  font-style: normal;
+  font-size: 0.8rem;
 }
 
-/* Icon container scales up on card hover */
-.card:hover .icon-container {
-  transform: scale(1.1);
-  background: #252525;
-  /* Slightly lighter on hover */
-}
-
-/* Card title */
-.card h2 {
-  font-size: 1.5rem;
-  font-weight: 600;
-  margin-bottom: 0.5rem;
-}
-
-/* Card description */
-.card p {
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-  line-height: 1.5;
-  max-width: 250px;
-  /* Limit line length */
-}
-
-/* ==========================================================================
-   RESPONSIVE BREAKPOINTS
-   ========================================================================== 
-   
-   Adjust grid layout for smaller screens.
-*/
-
-/* Tablet - 2 column grid */
 @media (max-width: 900px) {
-  .system-selection {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-/* Mobile - single column */
-@media (max-width: 600px) {
-  .system-selection {
+  main {
     grid-template-columns: 1fr;
+    align-content: center;
+    gap: 60px;
   }
 
-  .brand-title {
-    font-size: 3.5rem;
-    /* Smaller title on mobile */
+  .hero h1 {
+    max-width: 700px;
+  }
+
+  .hero-copy {
+    max-width: 620px;
   }
 }
 
-/* ==========================================================================
-   ANIMATIONS
-   ========================================================================== 
-   
-   CSS keyframe animations for entrance effects.
-*/
-
-/* Header fade-in animation - slides down from above */
-@keyframes fadeInDown {
-  from {
-    opacity: 0;
-    transform: translateY(-20px);
+@media (max-width: 560px) {
+  .landing-shell {
+    width: min(100% - 32px, 1240px);
   }
 
-  to {
-    opacity: 1;
-    transform: translateY(0);
+  .site-header > span,
+  .site-footer > span:last-child {
+    display: none;
+  }
+
+  main {
+    gap: 48px;
+    padding-block: 52px;
+  }
+
+  .hero h1 {
+    font-size: clamp(3rem, 15vw, 4.3rem);
+  }
+
+  .system-entry {
+    min-height: 166px;
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 12px;
+    padding-right: 0;
+  }
+
+  .system-meta {
+    grid-column: 2;
+    min-width: 0;
+    min-height: 20px;
+    flex-direction: row;
+    align-items: center;
+    text-align: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
   }
 }
